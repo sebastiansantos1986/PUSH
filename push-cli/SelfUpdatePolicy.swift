@@ -20,6 +20,9 @@
 //      certificate for the configured Team ID chained to Apple Root CA.
 //   5. `spctl --assess --type install` must accept it as Notarized Developer ID
 //      from the same Team ID.
+//   6. The package's own metadata (pkgutil --expand → Distribution and
+//      PackageInfo) must name exactly one component, com.push.pkg, whose
+//      version equals the release tag and is newer than the installed version.
 // Nothing from the download is executed except Installer.app installing the
 // verified package. Foundation only, so these checks run in tests anywhere.
 
@@ -146,6 +149,52 @@ enum SelfUpdatePolicy {
         }
         guard chain.count >= 3, chain.contains("Developer ID Certification Authority"), chain.last == "Apple Root CA" else {
             return "the package certificate chain does not end at Apple Root CA through Developer ID Certification Authority"
+        }
+        return nil
+    }
+
+    static let packageIdentifier = "com.push.pkg"
+
+    /// Attributes of the first `<tag …>` element, e.g. pkg-info or pkg-ref.
+    static func elementAttributes(_ xml: String, tag: String) -> [[String: String]] {
+        var result: [[String: String]] = []
+        var search = xml[...]
+        while let start = search.range(of: "<" + tag) {
+            let after = search[start.upperBound...]
+            guard let first = after.first, first == " " || first == "\n" || first == "\t" || first == ">" || first == "/",
+                  let end = after.firstIndex(of: ">") else { search = after; continue }
+            let body = String(after[..<end])
+            var attributes: [String: String] = [:]
+            if let regex = try? NSRegularExpression(pattern: #"([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')"#) {
+                for match in regex.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                    guard let name = Range(match.range(at: 1), in: body) else { continue }
+                    let valueRange = Range(match.range(at: 2), in: body) ?? Range(match.range(at: 3), in: body)
+                    attributes[String(body[name])] = valueRange.map { String(body[$0]) } ?? ""
+                }
+            }
+            result.append(attributes)
+            search = after[end...]
+        }
+        return result
+    }
+
+    /// Checks the expanded package's own identity. `componentPackageInfos` are the
+    /// PackageInfo files of every component; `distribution` is nil for a flat
+    /// component package. Returns nil when acceptable.
+    static func packageIdentityRefusal(componentPackageInfos: [String], distribution: String?, releaseVersion: String,
+                                       installedVersion: String, allowReinstall: Bool) -> String? {
+        guard componentPackageInfos.count == 1 else { return "the package must contain exactly one component (found \(componentPackageInfos.count))" }
+        guard let info = elementAttributes(componentPackageInfos[0], tag: "pkg-info").first,
+              let identifier = info["identifier"], let version = info["version"] else { return "the package has no readable identifier and version" }
+        guard identifier == packageIdentifier else { return "the package identifier is \(identifier), not \(packageIdentifier)" }
+        guard isSameVersion(version, releaseVersion) else { return "the package version \(version) does not match the release \(releaseVersion)" }
+        guard isNewer(version, than: installedVersion) || (allowReinstall && isSameVersion(version, installedVersion)) else {
+            return "the package version \(version) is not newer than the installed \(installedVersion)"
+        }
+        if let distribution {
+            let refs = elementAttributes(distribution, tag: "pkg-ref")
+            guard !refs.isEmpty, refs.allSatisfy({ $0["id"] == packageIdentifier }) else { return "the distribution references packages other than \(packageIdentifier)" }
+            guard refs.allSatisfy({ $0["version"].map { isSameVersion($0, releaseVersion) } ?? true }) else { return "the distribution version does not match the release" }
         }
         return nil
     }

@@ -107,6 +107,15 @@ struct SelfUpdateCommand {
         if let reason = SelfUpdatePolicy.spctlRefusal(output: assessment.0, status: assessment.1, teamID: teamID) { refuse(reason) }
         cliSuccess("Notarized and accepted by Gatekeeper")
 
+        // The package's own identity: expanding reads metadata only and runs no scripts.
+        let expanded = workspace.path + "/expanded"
+        guard runDirect("/usr/sbin/pkgutil", ["--expand", packagePath, expanded]).1 == 0 else { refuse("the package could not be expanded for inspection") }
+        let identity = workspace.packageMetadata(expandedAt: expanded)
+        if let reason = SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: identity.packageInfos, distribution: identity.distribution,
+                                                                releaseVersion: release.version, installedVersion: Self.currentVersion,
+                                                                allowReinstall: force) { refuse(reason) }
+        cliSuccess("Package \(SelfUpdatePolicy.packageIdentifier) \(release.version) matches the release")
+
         cliPrint("Installing \(release.packageName)…")
         let install = runDirect("/usr/sbin/installer", ["-pkg", packagePath, "-target", "/"])
         guard install.1 == 0 else {
@@ -152,6 +161,19 @@ struct SelfUpdateWorkspace {
     }
 
     func remove() { try? FileManager.default.removeItem(atPath: path) }
+
+    /// Distribution and component PackageInfo files from `pkgutil --expand`,
+    /// read through descriptors (root-owned, no links, size-limited).
+    func packageMetadata(expandedAt folder: String) -> (packageInfos: [String], distribution: String?) {
+        func text(_ file: String) -> String? {
+            OwnedFileRead.read(file, ownerUID: 0, maxBytes: 1_048_576).map { String(decoding: $0, as: UTF8.self) }
+        }
+        if let flat = text(folder + "/PackageInfo") { return ([flat], nil) }
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        let components = entries.filter { $0.hasSuffix(".pkg") }.sorted()
+        let infos = components.map { text(folder + "/" + $0 + "/PackageInfo") ?? "" }
+        return (infos, text(folder + "/Distribution") ?? "")
+    }
 }
 
 /// HTTPS-only downloads with a size limit. Redirects must stay on HTTPS.
