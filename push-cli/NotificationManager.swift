@@ -109,6 +109,11 @@ struct NotificationManager {
             cliLog("[Webhook] No URL configured — skipping notification")
             return
         }
+        // Host names, versions and deferral reasons leave the Mac: HTTPS only.
+        guard url.scheme?.lowercased() == "https", url.host?.isEmpty == false else {
+            cliLog("[Webhook] Refused a non-HTTPS webhook URL — skipping notification")
+            return
+        }
 
         let isTeams = config.auto.adminWebhookURL.contains("webhook.office.com") ||
                       config.auto.adminWebhookURL.contains("office365.com") ||

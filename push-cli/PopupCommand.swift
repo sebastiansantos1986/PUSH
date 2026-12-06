@@ -88,7 +88,7 @@ struct PopupCommand {
         let exitCode = runUIBlocking(cmd)
         let message = popupResultMessage(state: state, exitCode: exitCode)
         if exitCode == 3, state != "toast",
-           let date = try? String(contentsOfFile:"/tmp/push-scheduled-until",encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines), !date.isEmpty {
+           let date = readConsoleUserSidecar("/tmp/push-scheduled-until")?.trimmingCharacters(in:.whitespacesAndNewlines), !date.isEmpty {
             cliSuccess("User scheduled a reminder for \(date)")
         } else if exitCode == 0 { cliSuccess(message) }
         else if exitCode == 5 && state != "toast" { cliError(message) }
