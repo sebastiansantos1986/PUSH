@@ -289,7 +289,7 @@ echo "  # AC power required"
 echo "  sudo push-cli popup preflightPower"
 echo ""
 echo "  # Force install flow (deadline passed)"
-echo "  sudo push-cli config set update.deadline "2026-01-01T00:00:00Z""
+echo "  sudo push-cli config set update.deadline \"2026-01-01T00:00:00Z\""
 echo "  sudo push-cli auto-check --force"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 exit 0

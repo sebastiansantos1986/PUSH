@@ -74,8 +74,10 @@ func runCredentialPolicyChecks(_ check: (Bool, String) -> Void) {
     check(CLIConfig.parse(yaml: "self_update:\n  enabled: true\n").selfUpdate.enabled, "snake_case self_update section is accepted")
 
     // MARK: Credential sources
-    check(CredentialSourcePolicy.effective(configured: "", promptUserForInstall: true) == [.userKeychain, .userPrompt], "blank sources keep user authorization default")
-    check(CredentialSourcePolicy.effective(configured: "", promptUserForInstall: false) == [.systemKeychain], "blank sources keep managed System Keychain default")
+    check(CredentialSourcePolicy.effective(configured: "", promptUserForInstall: true) == [.userKeychain, .userPrompt], "blank sources default to user authorization")
+    check(CredentialSourcePolicy.effective(configured: "", promptUserForInstall: false) == [.userKeychain, .userPrompt], "blank sources never default to the shared System Keychain password")
+    check(CredentialSourcePolicy.effective(configured: "systemKeychain", promptUserForInstall: false) == [.systemKeychain], "systemKeychain only when listed explicitly")
+    check(CredentialSourcePolicy.systemKeychainWarning.contains("same on every Mac"), "validate warns about shared System Keychain passwords")
     check(CredentialSourcePolicy.effective(configured: " brokerURL , userPrompt ", promptUserForInstall: false) == [.brokerURL, .userPrompt], "explicit order is preserved")
     check(CredentialSourcePolicy.effective(configured: "userPrompt,jamfLAPS", promptUserForInstall: true).isEmpty, "unknown source makes the list fail closed")
     check(CredentialSourcePolicy.effective(configured: "userPrompt,userPrompt", promptUserForInstall: true).isEmpty, "repeated source makes the list fail closed")
@@ -397,4 +399,101 @@ func runPlatformParsingChecks(_ check: (Bool, String) -> Void) {
 
     check(PlatformParsing.generatedUID(fromDSCL: "GeneratedUID: \(owner.lowercased())\n") == owner, "GeneratedUID parsed from dscl")
     check(PlatformParsing.generatedUID(fromDSCL: "No such key: GeneratedUID\n") == nil, "missing GeneratedUID rejected")
+}
+
+func runReviewFollowUpChecks(_ check: (Bool, String) -> Void) {
+    // MARK: L1 — YAML forms that could hide credentials
+    for (yaml, name) in [("{\"auth\": {\"localPassword\": \"x\"}}\n", "single-line JSON"),
+                         ("auth: {localPassword: x}\n", "flow mapping value"),
+                         ("defaults: &d\n  promptUserForInstall: true\nauth:\n  <<: *d\n", "merge key and anchor"),
+                         ("? localPassword\n: x\n", "complex key"),
+                         ("items:\n  - [{secret: x}]\n", "flow mapping in a list")] {
+        check(!CLIConfig.forbiddenCredentialKeys(in: yaml).isEmpty, "unsupported YAML form refused: \(name)")
+    }
+    check(CLIConfig.forbiddenCredentialKeys(in: "accounts:\n  - name: a\n    password: x\n  - adminPW: y\n") == ["accounts.password", "accounts.adminPW"], "keys inside list items are checked")
+    for key in ["adminPW", "lapsPw", "credential", "serviceCredentials", "passcode", "awsAccessKey", "secretKey"] { check(CLIConfig.isCredentialKey(key), "credential synonym detected: \(key)") }
+    check(CLIConfig.forbiddenCredentialKeys(in: "ui:\n  downloadTitle: \"Downloading {macOS}\"\n  skipVersions: \"26.0\"\n").isEmpty, "quoted braces in wording are not flow mappings")
+
+    // MARK: L1/L2 — config show redaction
+    let shown = CLIConfig.redactedForDisplay("""
+    auto:
+      adminWebhookURL: "https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXXXXXXXXXX"
+    custom:
+      note: "Bearer abc.def"
+      jwt: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl
+      opaque: "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg=="
+      link: "https://example.com/x?access_token=abc"
+      creds: "https://user:pw@example.com/"
+      - "s3cr3tVALUEs3cr3tVALUE12345"
+      localPassword: |
+        multi-line-secret
+    # apiKey: commented-secret-value
+    ui:
+      appName: "Software Update"
+      helpURL: "https://help.example.com/macos"
+      logoPath: "/Library/Management/PUSH/assets/logo.png"
+      accentColorHex: "#0A84FF"
+      orgID: "8F0E2C55-1A2B-4C3D-9E8F-0123456789AB"
+    """)
+    for secret in ["hooks.slack.com", "Bearer abc", "eyJhbGci", "Zm9vYmFy", "access_token=abc", "user:pw", "s3cr3tVALUE", "multi-line-secret", "commented-secret-value"] {
+        check(!shown.contains(secret), "config show redacts \(secret.prefix(12))")
+    }
+    for kept in ["Software Update", "https://help.example.com/macos", "/Library/Management/PUSH/assets/logo.png", "#0A84FF", "8F0E2C55-1A2B-4C3D-9E8F-0123456789AB"] {
+        check(shown.contains(kept), "config show keeps ordinary value \(kept.prefix(20))")
+    }
+    check(CLIConfig.isSecretValueKey("auto.adminWebhookURL") && !CLIConfig.isSecretValueKey("ui.helpURL"), "webhook URL treated as a secret value")
+
+    // MARK: L4 — deferral reasons are one safe line
+    check(TextSafety.singleLine("In a meeting\n</result><result>Compliant\u{202E}\u{0007}\r\n\tlater") == "In a meeting </result><result>Compliant later", "control, bidi and line-break characters become single spaces")
+    check(TextSafety.singleLine(String(repeating: "a", count: 900)).count == 500, "reasons are capped")
+    check(TextSafety.htmlEscaped("<b>\"x\" & 'y'</b>") == "&lt;b&gt;&quot;x&quot; &amp; &#39;y&#39;&lt;/b&gt;", "dashboard text is HTML-escaped")
+
+    // MARK: M1 — reading user-owned files as root
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("push-owned-read-" + UUID().uuidString)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let me = UInt32(getuid())
+    let regular = folder.appendingPathComponent("result").path
+    FileManager.default.createFile(atPath: regular, contents: Data("{\"code\":0}".utf8))
+    check(OwnedFileRead.read(regular, ownerUID: me, maxBytes: 4096) == Data("{\"code\":0}".utf8), "regular owned receipt is read")
+    check(OwnedFileRead.read(regular, ownerUID: me &+ 1, maxBytes: 4096) == nil, "receipt owned by another account is refused")
+    let big = folder.appendingPathComponent("big").path
+    FileManager.default.createFile(atPath: big, contents: Data(repeating: 65, count: 4097))
+    check(OwnedFileRead.read(big, ownerUID: me, maxBytes: 4096) == nil, "oversized receipt is refused")
+    let symlinkPath = folder.appendingPathComponent("link").path
+    try? FileManager.default.createSymbolicLink(atPath: symlinkPath, withDestinationPath: regular)
+    check(OwnedFileRead.read(symlinkPath, ownerUID: me, maxBytes: 4096) == nil, "symlinked receipt is refused (O_NOFOLLOW)")
+    let fifo = folder.appendingPathComponent("fifo").path
+    if mkfifo(fifo, 0o600) == 0 {
+        let start = Date()
+        check(OwnedFileRead.read(fifo, ownerUID: me, maxBytes: 4096) == nil && Date().timeIntervalSince(start) < 2, "FIFO receipt is refused without blocking")
+    }
+    let zero = folder.appendingPathComponent("zero").path
+    try? FileManager.default.createSymbolicLink(atPath: zero, withDestinationPath: "/dev/zero")
+    check(OwnedFileRead.read(zero, ownerUID: me, maxBytes: 4096) == nil, "device behind a link is refused")
+    check(OwnedFileRead.read("/dev/zero", ownerUID: 0, maxBytes: 4096) == nil, "character device is refused")
+    let hard = folder.appendingPathComponent("hard").path
+    if link(regular, hard) == 0 { check(OwnedFileRead.read(regular, ownerUID: me, maxBytes: 4096) == nil, "hard-linked receipt is refused") }
+
+    // MARK: M4 — self-update package identity
+    let info = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<pkg-info overwrite-permissions=\"true\" relocatable=\"false\" identifier=\"com.push.pkg\" postinstall-action=\"none\" version=\"1.17.0\" format-version=\"2\" generator-version=\"InstallCmds-848\" install-location=\"/\" auth=\"root\">\n<payload numberOfFiles=\"120\" installKBytes=\"9000\"/>\n<scripts><preinstall file=\"./preinstall\"/><postinstall file=\"./postinstall\"/></scripts>\n</pkg-info>\n"
+    let distribution = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<installer-gui-script minSpecVersion=\"2\">\n<choices-outline><line choice=\"engine\"/></choices-outline>\n<choice id=\"engine\" visible=\"false\"><pkg-ref id=\"com.push.pkg\"/></choice>\n<pkg-ref id=\"com.push.pkg\" version=\"1.17.0\" onConclusion=\"none\">push-engine.pkg</pkg-ref>\n</installer-gui-script>\n"
+    check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: [info], distribution: distribution, releaseVersion: "1.17.0", installedVersion: "1.16.7", allowReinstall: false) == nil, "PUSH product package with matching version accepted")
+    check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: [info], distribution: nil, releaseVersion: "1.17.0", installedVersion: "1.16.7", allowReinstall: false) == nil, "flat PUSH component package accepted")
+    let refusals: [(String, [String], String?, String, String, Bool)] = [
+        ("other identifier", [info.replacingOccurrences(of: "com.push.pkg", with: "com.evil.pkg")], nil, "1.17.0", "1.16.7", false),
+        ("version differs from tag", [info], distribution, "1.17.1", "1.16.7", false),
+        ("not newer than installed", [info], distribution, "1.17.0", "1.17.0", false),
+        ("older than installed", [info], distribution, "1.17.0", "1.18.0", true),
+        ("extra component", [info, info], distribution, "1.17.0", "1.16.7", false),
+        ("no components", [], distribution, "1.17.0", "1.16.7", false),
+        ("distribution references another package", [info], distribution.replacingOccurrences(of: "<pkg-ref id=\"com.push.pkg\" version", with: "<pkg-ref id=\"com.other\" version"), "1.17.0", "1.16.7", false),
+        ("distribution version mismatch", [info], distribution.replacingOccurrences(of: "version=\"1.17.0\" onConclusion", with: "version=\"9.9\" onConclusion"), "1.17.0", "1.16.7", false),
+        ("empty distribution", [info], "", "1.17.0", "1.16.7", false),
+        ("unreadable PackageInfo", ["<not-pkg-info/>"], nil, "1.17.0", "1.16.7", false)
+    ]
+    for (name, infos, dist, release, installed, force) in refusals {
+        check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: infos, distribution: dist, releaseVersion: release, installedVersion: installed, allowReinstall: force) != nil, "package identity refused: \(name)")
+    }
+    check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: [info], distribution: distribution, releaseVersion: "1.17.0", installedVersion: "1.17.0", allowReinstall: true) == nil, "--force reinstalls the same verified version only")
 }

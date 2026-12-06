@@ -89,16 +89,7 @@ struct PopupResultReceipt:Codable {
     }
 }
 enum PopupLaunchProtocol {
-    static func openCommand(command:String,binary:String,ready:String,result:String,output:String?=nil)->String? {
-        let quote:(String)->String={"'"+$0.replacingOccurrences(of:"'",with:"'\\''")+"'"}
-        let prefixes=[quote(binary),"\""+binary+"\"",binary]
-        guard let prefix=prefixes.first(where:{command==$0 || command.hasPrefix($0+" ")}),let split=binary.range(of:"/Contents/MacOS/"),binary[..<split.lowerBound].hasSuffix(".app") else{return nil}
-        let app=String(binary[..<split.lowerBound])
-        let arguments=String(command.dropFirst(prefix.count))
-        let logs=output.map{" --stdout "+quote($0)+" --stderr "+quote($0)} ?? ""
-        return "exec /usr/bin/open -n"+logs+" "+quote(app)+" --args"+arguments+" --ready-file "+quote(ready)+" --result-file "+quote(result)
-    }
-    /// The same launch as an argument vector for /usr/bin/open, so no shell runs.
+    /// The popup launch as an argument vector for /usr/bin/open, so no shell runs.
     /// The command must be PUSH's own quoted UI command and start with `binary`.
     static func openArguments(command:String,binary:String,ready:String,result:String,output:String?=nil)->[String]? {
         guard let words=ShellWords.split(command),words.first==binary,let split=binary.range(of:"/Contents/MacOS/"),
