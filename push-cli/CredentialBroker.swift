@@ -47,7 +47,7 @@ enum CredentialSourcePolicy {
     }
 
     /// The ordered sources for an installation. An explicit list wins; an empty
-    /// list keeps pre-1.17 behavior (user Keychain then prompt when
+    /// list keeps the earlier behavior (user Keychain then prompt when
     /// promptUserForInstall is set, otherwise the System Keychain account).
     /// An invalid list fails closed: no source is used.
     static func effective(configured: String, promptUserForInstall: Bool) -> [CredentialSourceKind] {

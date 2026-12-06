@@ -243,7 +243,7 @@ struct DashboardAuthConfig: Codable {
     // (push-cli auth set-password); used only by the systemKeychain source.
     var localAccount:  String = ""
     // Ordered, comma-separated credential sources: userKeychain, userPrompt,
-    // brokerURL, systemKeychain. Empty derives the pre-1.17 behavior.
+    // brokerURL, systemKeychain. Empty keeps the earlier default behavior.
     var credentialSources: String = ""
 }
 

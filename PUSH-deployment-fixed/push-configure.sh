@@ -184,7 +184,7 @@ set_config jamf.reportEAAfterCheck true
 
 JAMF_URL="${6:-}"
 # Parameters 7 and 8 (Jamf API client ID/secret) are no longer accepted: client
-# Macs never hold Jamf API credentials (PUSH 1.17+).
+# Macs never hold Jamf API credentials (PUSH security update).
 if [[ -n "${7:-}${8:-}" ]]; then echo "Ignoring Jamf API credential parameters 7/8: not allowed on client Macs." >&2; fi
 
 if [[ -n "$JAMF_URL" ]];           then set_config jamf.url "$JAMF_URL"; fi

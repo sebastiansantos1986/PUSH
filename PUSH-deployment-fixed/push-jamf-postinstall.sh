@@ -27,7 +27,7 @@ MAJOR_MAX_DEFERRALS="3"
 # Teams/Slack webhook URL (leave empty to disable)
 WEBHOOK_URL=""
 
-# Jamf Pro API credentials are never deployed to client Macs (PUSH 1.17+):
+# Jamf Pro API credentials are never deployed to client Macs (PUSH security update):
 # one compromised Mac could otherwise read every Mac's LAPS password.
 # See docs/CREDENTIAL-BROKER.md for installation authorization.
 

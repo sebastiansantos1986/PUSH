@@ -4,7 +4,7 @@
 
 On Apple silicon, `softwareupdate` and `startosinstall` need the password of a volume-owner account with a Secure Token. This page describes where PUSH Client gets that authorization, and the server contract for a credential broker.
 
-## What changed in 1.17
+## What changed in the pre-pilot security update
 
 Earlier clients could hold a Jamf Pro API client (ID and secret) on every Mac and use it to read the local admin (LAPS) password from Jamf. That API client can read the LAPS password of **every** Mac, so one compromised Mac exposed all of them. Earlier clients could also read a plain-text password from `config.yaml`.
 
