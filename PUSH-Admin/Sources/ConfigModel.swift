@@ -176,7 +176,16 @@ struct ConfigDocument: Codable {
         for line in text.components(separatedBy:"\n") {
             let t = line.trimmingCharacters(in:.whitespaces)
             let indent = line.prefix { $0 == " " }.count
-            if let b = blockIndent, t.isEmpty || indent > b { continue }
+            if let b = blockIndent, t.isEmpty || indent > b {
+                // Inside a dropped section (e.g. laps:): still count credential
+                // values so the admin is told they were omitted.
+                if !t.isEmpty, !t.hasPrefix("#"), let colon = t.firstIndex(of:":") {
+                    let inner = String(t[..<colon]).trimmingCharacters(in:.whitespaces)
+                    let value = DashboardConfig.yamlScalarText(String(t[t.index(after:colon)...]))
+                    if isSensitive(inner), !["", "\"\"", "''"].contains(value) { document.omittedCredentials += 1 }
+                }
+                continue
+            }
             blockIndent = nil
             if t.hasPrefix("#") {
                 let commented = String(t.dropFirst().trimmingCharacters(in:.whitespaces).prefix { $0 != ":" })

@@ -11,7 +11,7 @@ for architecture in arm64 x86_64; do
     minimum=11.0
     [[ "$architecture" != x86_64 ]] || minimum=10.15
     xcrun swiftc -O -swift-version 5 -target "$architecture-apple-macos$minimum" \
-        -module-cache-path "$stage/modules-$architecture" "${flags[@]}" -framework IOKit \
+        -module-cache-path "$stage/modules-$architecture" ${flags[@]+"${flags[@]}"} -framework IOKit \
         "$project/HardwareReporter/PUSHTahoeReadiness.swift" -o "$stage/helper-$architecture"
 done
 base="$stage/payload/Library/Management/PUSH/Tahoe-Campaign"
