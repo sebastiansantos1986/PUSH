@@ -133,7 +133,7 @@ let configGroups: [ConfigGroup] = [
         .init("toast.installButtonLabel","Install button",.text,"Install Now"), .init("toast.deferButtonLabel","Defer button",.text,"Later")]),
     .init(id:"management", title:"Management & authorization", subtitle:"Choose managed authorization or opt-in local user authorization at installation.", icon:"key.horizontal", fields:[
         .init("auth.promptUserForInstall","Use saved user Keychain credentials; ask when needed",.boolean,"false"),
-        .init("auth.credentialSources","Authorization sources · blank keeps the default",.text,"","Ordered, comma-separated: userKeychain, userPrompt, brokerURL, systemKeychain. Client Macs never hold Jamf API or LAPS credentials."),
+        .init("auth.credentialSources","Authorization sources · blank uses userKeychain, userPrompt",.text,"","Ordered, comma-separated: userKeychain, userPrompt, brokerURL, systemKeychain. systemKeychain is used only when listed; avoid a password shared across Macs. Client Macs never hold Jamf API or LAPS credentials."),
         .init("auth.localAccount","Managed local admin account · System Keychain source only"), .init("jamf.url","Jamf Pro URL"),
         .init("jamf.reportEAAfterCheck","Report compliance to Jamf",.boolean,"false"),
         .init("jamf.eaName","Extension attribute",.text,"OS Update Compliance"),

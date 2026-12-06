@@ -73,8 +73,9 @@ The latest nested-resource fix was verified with automated success/failure regre
 This branch tightens the client before any pilot. Read this before upgrading an existing install:
 
 - **Jamf API and LAPS credentials are no longer used on client Macs.** `jamf.clientId`, `jamf.accountName`, `jamf.computerId` and `laps:` are ignored and reported. `push-cli mdm push`/`mdm download` and `jamf set-laps-secret`/`test-laps` refuse to run. Rotate any Jamf API client secret that was deployed to Macs. See [credential broker](docs/CREDENTIAL-BROKER.md).
-- **PUSH refuses to load a configuration that contains a password, secret or token key**, even with an empty value. The error lists the keys. The client postinstall removes empty placeholders such as `localPassword: ""` and the legacy LAPS secret in the System Keychain. Keys that still have values must be removed by IT. Older backups in `/Library/Management/PUSH-backups` and `config-backups` may still hold old secrets: delete them after rotating.
+- **PUSH refuses to load a configuration that contains a password, secret or token key**, even with an empty value. The error lists the keys. The client postinstall restricts affected files to root, removes credential keys and values from the live config, Self Service profiles and `PUSH-backups`/`config-backups`, logs only the key paths, and deletes the legacy LAPS secret from the System Keychain. Rotate every credential that was stored on Macs.
 - **Self-update is off by default** and needs `selfUpdate.enabled: true`, `update.teamID` and a notarized Developer ID Installer package with `SHA256SUMS.txt`. See [self-update](docs/SELF-UPDATE.md).
+- **Blank `auth.credentialSources` now means `userKeychain,userPrompt`** (the logged-in user authorizes). Macs that relied on the System Keychain admin password must list `systemKeychain` explicitly.
 - Commands no longer pass user names or paths through a shell. Volume ownership is read from the APFS `VolumeOwner` flag.
 
 ## Build and contribute

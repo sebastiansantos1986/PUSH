@@ -34,6 +34,9 @@ enum CredentialSourceKind: String, CaseIterable {
 
 enum CredentialSourcePolicy {
     /// Parses "userKeychain, userPrompt". Unknown or repeated tokens are reported.
+    /// Warning shown by `config validate` when the shared-password source is chosen.
+    static let systemKeychainWarning = "auth.credentialSources lists systemKeychain: the local admin password stored on this Mac is often the same on every Mac, so one compromised Mac exposes all of them. Use a unique password per Mac, or brokerURL / user authorization."
+
     static func parse(_ text: String) -> (sources: [CredentialSourceKind], invalid: [String]) {
         var sources: [CredentialSourceKind] = [], invalid: [String] = []
         for raw in text.split(separator: ",") {
@@ -46,13 +49,18 @@ enum CredentialSourcePolicy {
         return (sources, invalid)
     }
 
+    /// Default when auth.credentialSources is blank. Owner decision point: the
+    /// logged-in user's own authorization. `systemKeychain` (a local admin
+    /// password stored on the Mac) is used only when listed explicitly, because
+    /// the same password is often shared across Macs.
+    static let defaultSources: [CredentialSourceKind] = [.userKeychain, .userPrompt]
+
     /// The ordered sources for an installation. An explicit list wins; an empty
-    /// list keeps the earlier behavior (user Keychain then prompt when
-    /// promptUserForInstall is set, otherwise the System Keychain account).
-    /// An invalid list fails closed: no source is used.
+    /// list uses defaultSources (promptUserForInstall no longer selects a
+    /// different default). An invalid list fails closed: no source is used.
     static func effective(configured: String, promptUserForInstall: Bool) -> [CredentialSourceKind] {
         let trimmed = configured.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return promptUserForInstall ? [.userKeychain, .userPrompt] : [.systemKeychain] }
+        if trimmed.isEmpty { return defaultSources }
         let parsed = parse(trimmed)
         return parsed.invalid.isEmpty ? parsed.sources : []
     }

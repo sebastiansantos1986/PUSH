@@ -13,7 +13,9 @@ Both options are removed:
 - Client Macs never hold Jamf API credentials. `jamf.clientId`, `jamf.accountName`, `jamf.computerId` and any `laps:` section are ignored. PUSH logs: *"Jamf API credentials are not allowed on client Macs; use user authorization…"*. `push-cli jamf set-laps-secret`, `jamf test-laps`, `mdm push` and `mdm download` refuse to run.
 - Configuration loading **fails** if any credential-like key is present, even with an empty value. Examples: `password`, `localPassword`, `accountPassword`, `clientSecret`, `secret`, `token`, `accessToken`, `apiKey`, and any key ending in `password`, `passwd`, `secret`, `token`, `apikey`, `privatekey` or `passphrase`. The error lists the keys, never the values. UI wording such as `ui.passwordPromptMessage` and flags such as `update.requirePasswordOnAppleSilicon` stay allowed.
 
-The package's postinstall removes empty credential lines left by older tools (for example `localPassword: ""`) and deletes the legacy LAPS API secret from the System Keychain. A key that still has a value is left in place, so PUSH refuses the file until an administrator removes it. Rotate any Jamf API client secret or password that was ever deployed to Macs.
+The package's postinstall deletes the legacy LAPS API secret from the System Keychain and scrubs `config.yaml`, Self Service profiles, `config-backups` and `/Library/Management/PUSH-backups`. For each file that holds a credential key, it first restricts the file to root (mode 0600), then removes every credential key with its value (including multi-line values, credential comments and flow-style lines). It logs only the key paths, never values. The live config returns to its previous mode because push-ui reads it as the user; backups stay 0600. **Rotate every password or API secret that was ever stored on Macs**: earlier copies may have been readable by any local user.
+
+YAML forms that PUSH's parser cannot read reliably (flow mappings or JSON, `<<` merge keys, `? ` complex keys, anchors and aliases) are refused in the same way as credential keys. `push-cli config show` also redacts the webhook URL and any value that looks like a secret.
 
 ## Authorization sources
 
@@ -26,7 +28,7 @@ The package's postinstall removes empty credential lines left by older tools (fo
 | `brokerURL` | Ask a credential broker (below) for a short-lived credential for this Mac only. |
 | `systemKeychain` | An IT-provisioned local admin password in this Mac's System Keychain (`sudo push-cli auth set-password`), with `auth.localAccount`. Use a different password on each Mac. |
 
-When `auth.credentialSources` is blank, PUSH keeps the earlier default: `userKeychain,userPrompt` if `auth.promptUserForInstall: true`, otherwise `systemKeychain`. An unknown or repeated entry makes the list invalid. PUSH then uses no source and leaves the installation for IT. `push-cli config validate` reports the problem.
+When `auth.credentialSources` is blank, PUSH uses `userKeychain,userPrompt`: the logged-in user authorizes their own Mac. `auth.promptUserForInstall` no longer changes this default. `systemKeychain` is used only when it is listed explicitly, and `push-cli config validate` then warns: a local admin password stored on each Mac is often the same on every Mac, so one compromised Mac exposes all of them. This default is an owner decision; it is set in one place (`CredentialSourcePolicy.defaultSources` in `push-cli/CredentialBroker.swift`). To avoid user prompts, list the sources explicitly, for example `brokerURL` or `systemKeychain` with a unique password per Mac. An unknown or repeated entry makes the list invalid. PUSH then uses no source and leaves the installation for IT. `push-cli config validate` reports the problem.
 
 Passwords go to the installer only on stdin. They never go into command arguments, YAML, logs, notifications, webhooks, crash output or state files.
 

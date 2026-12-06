@@ -329,15 +329,18 @@ extension DashboardConfig {
     /// Exact key names that are always credential-bearing (normalized: lowercase,
     /// without "_" or "-").
     static let credentialKeyNames: Set<String> = [
-        "password", "passwd", "pass", "pwd", "localpassword", "adminpassword", "accountpassword",
-        "userpassword", "lapspassword", "clientsecret", "secret", "apisecret", "apikey", "apitoken",
+        "password", "passwd", "pass", "pwd", "pw", "passcode", "localpassword", "adminpassword", "accountpassword",
+        "userpassword", "lapspassword", "adminpw", "userpw", "clientsecret", "secret", "apisecret", "apikey", "apitoken",
         "token", "accesstoken", "refreshtoken", "bearertoken", "authtoken", "bootstraptoken",
-        "privatekey", "passphrase"
+        "privatekey", "passphrase", "credential", "credentials", "accesskey", "secretkey", "signingkey"
     ]
     /// Suffixes that make any key credential-bearing. UI wording keys such as
-    /// passwordPromptMessage and policy flags such as requirePasswordOnAppleSilicon
-    /// do not end with these suffixes and remain allowed.
-    static let credentialKeySuffixes = ["password", "passwd", "secret", "token", "apikey", "privatekey", "passphrase"]
+    /// passwordPromptMessage, policy flags such as requirePasswordOnAppleSilicon and
+    /// credentialSources do not end with these suffixes and remain allowed.
+    static let credentialKeySuffixes = ["password", "passwd", "pw", "passcode", "secret", "token", "apikey", "privatekey",
+                                        "passphrase", "credential", "credentials", "accesskey", "secretkey", "signingkey"]
+    /// Values that are secrets even though they must live in YAML. Never printed or logged.
+    static let secretValueKeys: Set<String> = ["adminwebhookurl"]
 
     static func normalizedKey(_ key: String) -> String {
         var k = key.trimmingCharacters(in: .whitespaces)
@@ -353,17 +356,58 @@ extension DashboardConfig {
         return credentialKeyNames.contains(k) || credentialKeySuffixes.contains { k.hasSuffix($0) }
     }
 
+    static func isSecretValueKey(_ key: String) -> Bool {
+        let k = normalizedKey(String(key.split(separator: ".").last ?? Substring(key)))
+        return isCredentialKey(k) || secretValueKeys.contains(k)
+    }
+
+    /// Heuristic for `config show`: bearer tokens, JWTs, URLs with user
+    /// information or secret-looking query items, and long opaque strings.
+    static func looksLikeSecretValue(_ raw: String) -> Bool {
+        var v = raw.trimmingCharacters(in: .whitespaces)
+        if v.count >= 2, (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) { v = String(v.dropFirst().dropLast()) }
+        guard !v.isEmpty else { return false }
+        let lower = v.lowercased()
+        if lower.hasPrefix("bearer ") || lower.hasPrefix("basic ") { return true }
+        if lower.hasPrefix("eyj"), v.split(separator: ".").count == 3 { return true }
+        if let url = URLComponents(string: v), url.scheme != nil {
+            if url.user != nil || url.password != nil { return true }
+            let secretish = ["token", "secret", "key", "sig", "signature", "password", "code", "auth"]
+            if (url.queryItems ?? []).contains(where: { item in secretish.contains { item.name.lowercased().contains($0) } }) { return true }
+            return false
+        }
+        if v.hasPrefix("/") || v.contains(" ") || v.count < 24 { return false }
+        let opaque = v.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "+/=_.-".unicodeScalars.contains($0) }
+        let hasLetter = v.unicodeScalars.contains { CharacterSet.letters.contains($0) }
+        let hasDigit = v.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
+        return opaque && hasLetter && hasDigit && UUID(uuidString: v) == nil
+    }
+
+    /// Strips leading list markers ("- ", "- - ") so keys inside list items are checked.
+    private static func stripListMarkers(_ line: String) -> (text: String, indent: Int) {
+        var indent = line.prefix(while: { $0 == " " }).count
+        var text = String(line.dropFirst(indent))
+        while text.hasPrefix("- ") || text == "-" {
+            text = String(text.dropFirst(min(2, text.count)))
+            let extra = text.prefix(while: { $0 == " " }).count
+            text = String(text.dropFirst(extra))
+            indent += 2 + extra
+        }
+        return (text.trimmingCharacters(in: .whitespaces), indent)
+    }
+
     /// Every key line at any depth, as dotted paths ("auth.localPassword").
-    /// Comments, block-scalar bodies and list items are skipped.
+    /// Keys inside list items are included; comments and block-scalar bodies are skipped.
     static func yamlKeyPaths(_ source: String) -> [String] {
         var paths: [String] = []
         var stack: [(indent: Int, key: String)] = []
         var blockIndent: Int? = nil
         for line in source.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let indent = line.prefix(while: { $0 == " " }).count
-            if let b = blockIndent { if trimmed.isEmpty || indent > b { continue }; blockIndent = nil }
-            guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), !trimmed.hasPrefix("- "), trimmed != "---",
+            let raw = line.trimmingCharacters(in: .whitespaces)
+            let rawIndent = line.prefix(while: { $0 == " " }).count
+            if let b = blockIndent { if raw.isEmpty || rawIndent > b { continue }; blockIndent = nil }
+            let (trimmed, indent) = stripListMarkers(line)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), trimmed != "---",
                   let colon = trimmed.firstIndex(of: ":") else { continue }
             let key = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces)
             guard !key.isEmpty, !key.contains(" ") || key.hasPrefix("\"") || key.hasPrefix("'") else { continue }
@@ -371,19 +415,78 @@ extension DashboardConfig {
             paths.append((stack.map(\.key) + [key]).joined(separator: "."))
             let rest = yamlScalarText(String(trimmed[trimmed.index(after: colon)...]))
             if rest.isEmpty { stack.append((indent, key)) }
-            else if rest.hasPrefix("|") || rest.hasPrefix(">") { blockIndent = indent }
+            else if rest.hasPrefix("|") || rest.hasPrefix(">") { blockIndent = rawIndent }
         }
         return paths
     }
 
-    /// Credential-bearing keys present in the YAML, whatever their value
-    /// (an empty value is still refused so the key cannot be filled in later).
+    /// YAML forms PUSH's line parser cannot read reliably and that could hide a
+    /// credential: flow mappings / JSON, merge keys and complex keys.
+    static func unsupportedYAMLForms(in source: String) -> [String] {
+        var result: [String] = []
+        var blockIndent: Int? = nil
+        for (index, line) in source.components(separatedBy: "\n").enumerated() {
+            let raw = line.trimmingCharacters(in: .whitespaces)
+            let rawIndent = line.prefix(while: { $0 == " " }).count
+            if let b = blockIndent { if raw.isEmpty || rawIndent > b { continue }; blockIndent = nil }
+            let (text, _) = stripListMarkers(line)
+            guard !text.isEmpty, !text.hasPrefix("#") else { continue }
+            let number = index + 1
+            if text.hasPrefix("{") || text.hasPrefix("[") { result.append("line \(number) (flow mapping or JSON)"); continue }
+            if text == "?" || text.hasPrefix("? ") { result.append("line \(number) (complex key)"); continue }
+            guard let colon = text.firstIndex(of: ":") else { continue }
+            let key = text[..<colon].trimmingCharacters(in: .whitespaces)
+            if key == "<<" { result.append("line \(number) (merge key)"); continue }
+            let value = yamlScalarText(String(text[text.index(after: colon)...]))
+            if value.hasPrefix("{") || value.hasPrefix("[{") || value.hasPrefix("*") || value.hasPrefix("&") {
+                result.append("line \(number) (flow mapping, anchor or alias)")
+            } else if value.hasPrefix("|") || value.hasPrefix(">") { blockIndent = rawIndent }
+        }
+        return result
+    }
+
+    /// Credential-bearing keys present in the YAML, whatever their value (an empty
+    /// value is still refused so the key cannot be filled in later), plus any YAML
+    /// form that could hide one.
     static func forbiddenCredentialKeys(in source: String) -> [String] {
         var seen = Set<String>(), result: [String] = []
         for path in yamlKeyPaths(source) where isCredentialKey(String(path.split(separator: ".").last ?? "")) {
             if seen.insert(path).inserted { result.append(path) }
         }
-        return result
+        return result + unsupportedYAMLForms(in: source)
+    }
+
+    static func redactedForDisplay(_ content: String) -> String {
+        // A config with credential keys cannot load, but `config show` must still
+        // never print one (including multi-line block values), the webhook URL, or
+        // any value that looks like a secret.
+        var output: [String] = [], blockIndent: Int? = nil
+        for line in content.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let indent = line.prefix(while: { $0 == " " }).count
+            if let block = blockIndent {
+                if trimmed.isEmpty || indent > block { continue }
+                blockIndent = nil
+            }
+            if trimmed.hasPrefix("#") {
+                let body = trimmed.drop(while: { $0 == "#" || $0 == " " })
+                if let colon = body.firstIndex(of: ":"), isSecretValueKey(String(body[..<colon])) || looksLikeSecretValue(String(body[body.index(after: colon)...])) {
+                    output.append(String(line.prefix(indent)) + "# (redacted comment)")
+                } else { output.append(line) }
+                continue
+            }
+            guard let colon = line.firstIndex(of: ":") else {
+                output.append(looksLikeSecretValue(trimmed.hasPrefix("- ") ? String(trimmed.dropFirst(2)) : trimmed) ? String(line.prefix(indent)) + "\"(redacted)\"" : line); continue
+            }
+            let keyText = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
+            let key = keyText.hasPrefix("- ") ? String(keyText.dropFirst(2)) : keyText
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            let secretKey = isSecretValueKey(key)
+            guard secretKey || looksLikeSecretValue(value) || value.hasPrefix("{") else { output.append(line); continue }
+            if value.hasPrefix("|") || value.hasPrefix(">") { blockIndent = indent }
+            output.append(String(line[...colon]) + (value.isEmpty || value == "\"\"" ? " " + value : " \"(redacted)\""))
+        }
+        return output.joined(separator: "\n")
     }
 
     /// Jamf API client settings that older releases used on client Macs. They are
@@ -734,7 +837,7 @@ struct DashboardConfigCredentialError: Error, LocalizedError, CustomStringConver
     let keys: [String]
     var description: String {
         "Refusing to load \(path): plain-text credentials are not allowed in PUSH configuration. "
-        + "Remove these keys: \(keys.joined(separator: ", ")). "
+        + "Remove these keys or unsupported YAML forms: \(keys.joined(separator: ", ")). "
         + "Use user authorization (auth.promptUserForInstall / auth.credentialSources) or a credential broker; "
         + "a managed local admin password belongs in the System Keychain (push-cli auth set-password), never in YAML."
     }

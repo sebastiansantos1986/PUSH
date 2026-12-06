@@ -110,7 +110,7 @@ struct ConfigCommand {
         case "auto.majorDeadlineDays":             return "\(config.auto.majorDeadlineDays)"
         case "auto.minorMaxDeferrals":             return "\(config.auto.minorMaxDeferrals)"
         case "auto.majorMaxDeferrals":             return "\(config.auto.majorMaxDeferrals)"
-        case "auto.adminWebhookURL":               return config.auto.adminWebhookURL
+        case "auto.adminWebhookURL":               return redactedValue(config.auto.adminWebhookURL)
         case "auto.notifyAdminOnDetection":        return "\(config.auto.notifyAdminOnDetection)"
         case "auto.notifyOnDeadlineHit":           return "\(config.auto.notifyOnDeadlineHit)"
         case "auto.notifyOnDeferralExhausted":     return "\(config.auto.notifyOnDeferralExhausted)"
@@ -282,6 +282,9 @@ struct ConfigCommand {
         if CredentialSourcePolicy.effective(configured: config.auth.credentialSources, promptUserForInstall: config.auth.promptUserForInstall).contains(.brokerURL) {
             issues += config.broker.settings.problems()
         }
+        if CredentialSourcePolicy.parse(config.auth.credentialSources).sources.contains(.systemKeychain) {
+            cliWarning(CredentialSourcePolicy.systemKeychainWarning)
+        }
         if config.selfUpdate.enabled {
             issues += SelfUpdatePolicy.settingsProblems(enabled: true, teamID: config.update.teamID, releaseURL: config.update.selfUpdateURL)
         }
@@ -334,32 +337,11 @@ struct ConfigCommand {
 }
 
 private func isSensitiveConfigKey(_ key: String) -> Bool {
-    let lowered = key.lowercased()
-    return lowered.contains("password")
-        || lowered.contains("secret")
-        || lowered.contains("token")
+    CLIConfig.isSecretValueKey(key)
 }
 
 private func redactedValue(_ value: String) -> String {
     value.isEmpty ? "" : "(redacted)"
 }
 
-private func redactConfigContent(_ content: String) -> String {
-    // A config with credential keys cannot load, but `config show` must still
-    // never print one (including multi-line block values) while it is removed.
-    var output: [String] = [], blockIndent: Int? = nil
-    for line in content.components(separatedBy: "\n") {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        let indent = line.prefix(while: { $0 == " " }).count
-        if let block = blockIndent {
-            if trimmed.isEmpty || indent > block { continue }
-            blockIndent = nil
-        }
-        guard !trimmed.hasPrefix("#"), let colon = line.firstIndex(of: ":"),
-              CLIConfig.isCredentialKey(String(line[..<colon])) else { output.append(line); continue }
-        let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-        if value.hasPrefix("|") || value.hasPrefix(">") { blockIndent = indent }
-        output.append(String(line[...colon]) + (value.isEmpty || value == "\"\"" ? " " + value : " \"(redacted)\""))
-    }
-    return output.joined(separator: "\n")
-}
+func redactConfigContent(_ content: String) -> String { CLIConfig.redactedForDisplay(content) }
