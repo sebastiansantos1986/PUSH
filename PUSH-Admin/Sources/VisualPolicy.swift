@@ -98,6 +98,66 @@ enum PopupLaunchProtocol {
         let logs=output.map{" --stdout "+quote($0)+" --stderr "+quote($0)} ?? ""
         return "exec /usr/bin/open -n"+logs+" "+quote(app)+" --args"+arguments+" --ready-file "+quote(ready)+" --result-file "+quote(result)
     }
+    /// The same launch as an argument vector for /usr/bin/open, so no shell runs.
+    /// The command must be PUSH's own quoted UI command and start with `binary`.
+    static func openArguments(command:String,binary:String,ready:String,result:String,output:String?=nil)->[String]? {
+        guard let words=ShellWords.split(command),words.first==binary,let split=binary.range(of:"/Contents/MacOS/"),
+              binary[..<split.lowerBound].hasSuffix(".app") else{return nil}
+        let app=String(binary[..<split.lowerBound])
+        let logs=output.map{["--stdout",$0,"--stderr",$0]} ?? []
+        return ["-n"]+logs+[app,"--args"]+Array(words.dropFirst())+["--ready-file",ready,"--result-file",result]
+    }
+}
+
+/// Splits PUSH's own quoted command strings into arguments without running a
+/// shell. It understands bare words, '…' (including the '\'' join made by
+/// shellArgument) and "…" with \" \\ \$ \` escapes. Anything a shell would
+/// expand, redirect or chain ($, `, ;, |, &, <, >, (, ), globs, ~, unbalanced
+/// quotes) makes it return nil, and the caller refuses the launch.
+enum ShellWords {
+    static func split(_ text:String)->[String]? {
+        var words:[String]=[],current="",inWord=false
+        var index=text.startIndex
+        let forbidden=Set<Character>(["$","`",";","|","&","<",">","(",")","*","?","[","]","{","}","~","!","#","\n","\r","\r\n"])
+        while index<text.endIndex {
+            let char=text[index]
+            if char==" " || char=="\t" {
+                if inWord {words.append(current);current="";inWord=false}
+                index=text.index(after:index);continue
+            }
+            inWord=true
+            if char=="'" {
+                guard let close=text[text.index(after:index)...].firstIndex(of:"'") else{return nil}
+                current+=text[text.index(after:index)..<close]
+                index=text.index(after:close);continue
+            }
+            if char=="\"" {
+                var cursor=text.index(after:index),closed=false
+                while cursor<text.endIndex {
+                    let inner=text[cursor]
+                    if inner=="\"" {closed=true;break}
+                    if inner=="$" || inner=="`" {return nil}
+                    if inner=="\\" {
+                        let next=text.index(after:cursor)
+                        guard next<text.endIndex else{return nil}
+                        if ["\"","\\","$","`"].contains(text[next]) {current.append(text[next]);cursor=text.index(after:next);continue}
+                    }
+                    current.append(inner);cursor=text.index(after:cursor)
+                }
+                guard closed else{return nil}
+                index=text.index(after:cursor);continue
+            }
+            if char=="\\" {
+                let next=text.index(after:index)
+                guard next<text.endIndex,text[next] != "\n" else{return nil}
+                current.append(text[next]);index=text.index(after:next);continue
+            }
+            if forbidden.contains(char) {return nil}
+            current.append(char);index=text.index(after:index)
+        }
+        if inWord {words.append(current)}
+        return words
+    }
 }
 
 // Launcher completion and popup completion are independent. LaunchServices may

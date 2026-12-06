@@ -418,7 +418,7 @@ struct InstallWorkflow {
         let (cachedPartial, _) = shell("find /private/var/folders -maxdepth 12 -name 'InstallAssistant.pkg.partial' 2>/dev/null | head -1")
         let partial = cachedPartial.trimmingCharacters(in: .whitespacesAndNewlines)
         if !partial.isEmpty {
-            let (sizeOut, _) = shell("du -sh \"\(partial)\" 2>/dev/null | awk '{print $1}'")
+            let sizeOut = diskUsage(partial, humanReadable: true)
             let sz = sizeOut.trimmingCharacters(in: .whitespaces)
             cliLog("[Install] Found partial download (\(sz)) — softwareupdate will resume")
             try? "0.01\nResuming previous download (\(sz) already downloaded)…"
@@ -583,7 +583,7 @@ struct InstallWorkflow {
         var largest = Int64(0)
 
         func checkPath(_ path: String) {
-            let (sizeStr, _) = shell("du -sk \"\(path)\" 2>/dev/null | awk '{print $1}'")
+            let sizeStr = diskUsage(path)
             if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)), kb > 0 {
                 let bytes = kb * 1024
                 if bytes > largest { largest = bytes }
@@ -637,7 +637,7 @@ struct InstallWorkflow {
             let path = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !path.isEmpty, path.hasPrefix("/") else { continue }
             // Use du -sk (actual blocks written) not stat -f%z (pre-allocated size)
-            let (sizeStr, _) = shell("du -sk \"\(path)\" 2>/dev/null | awk '{print $1}'")
+            let sizeStr = diskUsage(path)
             if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)), kb > 0 {
                 let bytes = kb * 1024
                 if bytes > largestBytes {
@@ -652,7 +652,7 @@ struct InstallWorkflow {
             let (appOut, _) = shell("find /Applications -maxdepth 2 -name 'Install*.app' -type d 2>/dev/null | head -1")
             let appPath = appOut.trimmingCharacters(in: .whitespacesAndNewlines)
             if !appPath.isEmpty {
-                let (sizeStr, _) = shell("du -sk \"\(appPath)\" 2>/dev/null | awk '{print $1}'")
+                let sizeStr = diskUsage(appPath)
                 if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     largestBytes = kb * 1024
                 }
@@ -863,6 +863,14 @@ struct InstallWorkflow {
         shell("pkill -x push-ui 2>/dev/null || true"); Thread.sleep(forTimeInterval: 0.3)
         launchUIAsUser("\"\(uiPath)\" --state error --config \"\(cfgPath)\" --error \(shellArgument(message))")
     }
+}
+
+/// `du -sk`/`-sh` first field without a shell: paths found on disk (installer
+/// names, lsof output) are never parsed as shell syntax.
+func diskUsage(_ path: String, humanReadable: Bool = false) -> String {
+    let (output, status) = runDirect("/usr/bin/du", [humanReadable ? "-sh" : "-sk", "--", path], discardStderr: true)
+    guard status == 0 else { return "" }
+    return output.split(whereSeparator: { $0 == "\t" || $0 == " " || $0 == "\n" }).first.map(String.init) ?? ""
 }
 
 // MARK: - Concrete authorization sources

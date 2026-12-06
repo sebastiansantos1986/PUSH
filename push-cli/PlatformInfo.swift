@@ -51,8 +51,9 @@ func userIsLoggedIn() -> Bool { consoleUser() != nil }
 // MARK: - Secure token / volume owner checks
 
 func userHasSecureToken(_ username: String) -> Bool {
-    let (out, _) = shell("dscl . read \"/Users/\(username)\" AuthenticationAuthority 2>/dev/null | grep -c SecureToken")
-    return (Int(out.trimmingCharacters(in: .whitespaces)) ?? 0) > 0
+    guard CredentialValidation.isSafeAccountName(username) else { return false }
+    let (out, _) = runDirect("/usr/bin/dscl", [".", "-read", "/Users/" + username, "AuthenticationAuthority"], discardStderr: true)
+    return out.contains("SecureToken")
 }
 
 func userIsVolumeOwner(_ username: String) -> Bool {
@@ -63,31 +64,24 @@ func userIsVolumeOwner(_ username: String) -> Bool {
 }
 
 // MARK: - Non-system updates
+// Commands are argument vectors run with runDirect: labels and user names never
+// pass through a shell.
 
-func softwareupdateNonSystemCmd(labels: String) -> String {
-    let uid   = consoleUser().map { "\($0.uid)" } ?? "0"
-    let uname = consoleUser()?.name ?? ""
+typealias DirectCommand = (executable: String, arguments: [String])
 
-    if isMacOS12orLater && userIsLoggedIn() {
-        return "launchctl asuser \(uid) sudo -u \"\(uname)\" softwareupdate --install \"\(labels)\" --force --agree-to-license"
-    } else if isMacOS12orLater {
-        return "sudo -i softwareupdate --install \"\(labels)\" --force --agree-to-license"
-    } else {
-        return "softwareupdate --install \"\(labels)\" --force --agree-to-license"
+private func softwareupdateCommand(_ updateArguments: [String]) -> DirectCommand {
+    if isMacOS12orLater, let user = consoleUser() {
+        return ("/bin/launchctl", ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--", "/usr/sbin/softwareupdate"] + updateArguments)
     }
+    return ("/usr/sbin/softwareupdate", updateArguments)
+}
+
+func softwareupdateNonSystemCmd(label: String) -> DirectCommand {
+    softwareupdateCommand(["--install", label, "--force", "--agree-to-license"])
 }
 
 // MARK: - Safari update
 
-func softwareupdateSafariCmd() -> String {
-    let uid   = consoleUser().map { "\($0.uid)" } ?? "0"
-    let uname = consoleUser()?.name ?? ""
-
-    if isMacOS12orLater && userIsLoggedIn() {
-        return "launchctl asuser \(uid) sudo -u \"\(uname)\" softwareupdate --install --safari-only --force --agree-to-license"
-    } else if isMacOS12orLater {
-        return "sudo -i softwareupdate --install --safari-only --force --agree-to-license"
-    } else {
-        return "softwareupdate --install --safari-only --force --agree-to-license"
-    }
+func softwareupdateSafariCmd() -> DirectCommand {
+    softwareupdateCommand(["--install", "--safari-only", "--force", "--agree-to-license"])
 }

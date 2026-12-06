@@ -28,7 +28,8 @@ struct NotificationManager {
 
         let status   = compliant ? "Compliant" : "Non-Compliant"
         let eaValue  = "\(status) | Current: \(current) | Target: \(target) | Deferrals: \(deferrals)/\(config.update.maxDeferrals)"
-        let (_, rc)  = shell("\"\(config.jamf.binaryPath)\" recon 2>/dev/null")
+        guard trustedEntraBinary(config.jamf.binaryPath) else { cliLog("[Jamf] EA report skipped: jamf.binaryPath is not a root-protected jamf binary"); return }
+        let (_, rc)  = runDirect(config.jamf.binaryPath, ["recon"], discardStderr: true)
 
         if rc == 0 {
             cliLog("[Jamf] EA reported: \(eaValue)")

@@ -280,3 +280,30 @@ func runSelfUpdatePolicyChecks(_ check: (Bool, String) -> Void) {
     check(SelfUpdatePolicy.spctlRefusal(output: accepted.replacingOccurrences(of: "ABCDE12345", with: "ZZZZZ99999"), status: 0, teamID: "ABCDE12345") != nil, "Gatekeeper origin from another team refused")
     check(SelfUpdatePolicy.spctlRefusal(output: "/tmp/x.pkg: rejected\nsource=no usable signature\n", status: 3, teamID: "ABCDE12345") != nil, "Gatekeeper rejection refused")
 }
+
+func runShellSafetyChecks(_ check: (Bool, String) -> Void) {
+    // MARK: Shell-free splitting of PUSH's own quoted UI commands
+    let ui = "/Library/Management/PUSH/push-ui.app/Contents/MacOS/push-ui"
+    func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    check(ShellWords.split("\"\(ui)\" --state installing --config \"/Library/Management/PUSH/config.yaml\" --quick-restart")
+          == [ui, "--state", "installing", "--config", "/Library/Management/PUSH/config.yaml", "--quick-restart"], "double-quoted command splits into arguments")
+    let message = "Your Mac's update failed; run $(id) `whoami` | tee /tmp/x & \"quoted\""
+    check(ShellWords.split(quote(ui) + " --state error --error " + quote(message)) == [ui, "--state", "error", "--error", message],
+          "single-quoted values stay literal, including shell metacharacters")
+    check(ShellWords.split("\"\(ui)\" --download-subtitle \"Preparing download…\"") == [ui, "--download-subtitle", "Preparing download…"], "unicode inside double quotes kept")
+    check(ShellWords.split("a '' b") == ["a", "", "b"], "empty quoted argument preserved")
+    check(ShellWords.split("\"a\\\"b\\\\c\"") == ["a\"b\\c"], "double-quote escapes decoded")
+    for unsafe in ["\"\(ui)\" --error \"$(id)\"", "\"\(ui)\" --error \"`id`\"", "\(ui) --x; id", "\(ui) | tee", "\(ui) && id", "\(ui) > /tmp/x",
+                   "\(ui) $(id)", "\(ui) *", "\(ui) ~root", "\(ui) 'unterminated", "\(ui) \"unterminated", "\(ui)\nid", "\(ui) {a,b}"] {
+        check(ShellWords.split(unsafe) == nil, "shell syntax refused: \(unsafe.dropFirst(ui.count).prefix(24))")
+    }
+    let open = PopupLaunchProtocol.openArguments(command: quote(ui) + " --state toast --config " + quote("/Library/Management/PUSH/config.yaml"),
+                                                 binary: ui, ready: "/private/tmp/s/ready", result: "/private/tmp/s/result", output: "/private/tmp/s/output")
+    check(open == ["-n", "--stdout", "/private/tmp/s/output", "--stderr", "/private/tmp/s/output", "/Library/Management/PUSH/push-ui.app", "--args",
+                   "--state", "toast", "--config", "/Library/Management/PUSH/config.yaml", "--ready-file", "/private/tmp/s/ready", "--result-file", "/private/tmp/s/result"],
+          "popup launch is an argument vector for /usr/bin/open")
+    check(PopupLaunchProtocol.openArguments(command: "launchctl asuser 501 sudo -u \"name\" \"\(ui)\" --state rebootNudge", binary: ui, ready: "r", result: "s") == nil,
+          "commands that do not start with the UI binary are refused")
+    check(PopupLaunchProtocol.openArguments(command: "/tmp/push-ui.app/Contents/MacOS/push-ui --state toast", binary: ui, ready: "r", result: "s") == nil,
+          "a different UI binary is refused")
+}

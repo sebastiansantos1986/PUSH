@@ -877,6 +877,8 @@ let uiPath="/Library/Management/PUSH/push-ui.app/Contents/MacOS/push-ui"
 for command in ["'"+uiPath+"' --state toast", "\""+uiPath+"\" --state softNudge",uiPath+" --state rebootNudge"] {
     let openCommand=PopupLaunchProtocol.openCommand(command:command,binary:uiPath,ready:"/private/tmp/example/ready",result:"/private/tmp/example/result")
     check(openCommand?.contains("/usr/bin/open -n ")==true && openCommand?.contains(" -W ")==false && openCommand?.contains("--result-file")==true,"existing quoted UI commands launch through macOS with a result receipt")
+    let openArguments=PopupLaunchProtocol.openArguments(command:command,binary:uiPath,ready:"/private/tmp/example/ready",result:"/private/tmp/example/result")
+    check(openArguments?.first=="-n" && openArguments?.contains("--result-file")==true && openArguments?.contains("--state")==true,"existing quoted UI commands also launch as an argument vector without a shell")
 }
 check(PopupLaunchProtocol.openCommand(command:"/unrelated/app --state toast",binary:uiPath,ready:"r",result:"s")==nil,"a mismatched UI executable is rejected")
 
@@ -1008,4 +1010,5 @@ check(liveAtRestart,"restart announcement is associated with a still-running chi
 
 runCredentialPolicyChecks { ok, name in check(ok, name) }
 runSelfUpdatePolicyChecks { ok, name in check(ok, name) }
+runShellSafetyChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

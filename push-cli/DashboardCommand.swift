@@ -66,14 +66,14 @@ struct DashboardCommand {
             do {
                 try html.write(toFile: path, atomically: true, encoding: .utf8)
                 cliSuccess("Dashboard saved to \(path)")
-                if openBrowser { shell("open \"\(path)\"") }
+                if openBrowser { _ = runDirect("/usr/bin/open", ["--", path], discardStderr: true) }
             } catch {
                 cliError("Failed to write: \(error.localizedDescription)"); exit(1)
             }
         } else if openBrowser {
             let tmp = "/tmp/push-dashboard-\(Int(Date().timeIntervalSince1970)).html"
             try? html.write(toFile: tmp, atomically: true, encoding: .utf8)
-            shell("open \"\(tmp)\"")
+            _ = runDirect("/usr/bin/open", ["--", tmp], discardStderr: true)
             cliSuccess("Dashboard opened in browser")
         } else {
             print(html)

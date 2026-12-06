@@ -85,7 +85,7 @@ struct MDMCheckCommand {
             cliInfo("Volume Owner:", userIsVolumeOwner(user.name) ? "✅ Yes" : "❌ No")
 
             // Admin check
-            let (groups, _) = shell("groups \"\(user.name)\" 2>/dev/null")
+            let (groups, _) = runDirect("/usr/bin/id", ["-Gn", user.name], discardStderr: true)
             cliInfo("Admin:", groups.contains("admin") ? "✅ Yes" : "No")
         }
     }
@@ -108,7 +108,9 @@ struct MDMReconCommand {
         }
         cliSection("📋 Jamf Inventory")
         cliPrint("Submitting inventory (recon)…")
-        let (_, status) = shell("\"\(((try? loadConfig()) ?? CLIConfig()).jamf.binaryPath)\" recon 2>/dev/null")
+        let jamfBinary = ((try? loadConfig()) ?? CLIConfig()).jamf.binaryPath
+        guard trustedEntraBinary(jamfBinary) else { cliError("jamf.binaryPath must be a root-protected path ending in /jamf"); exit(1) }
+        let (_, status) = runDirect(jamfBinary, ["recon"], discardStderr: true)
         if status == 0 {
             cliSuccess("Inventory submitted successfully.")
         } else {
@@ -137,7 +139,7 @@ struct MDMFixSWUCommand {
 
         for daemon in daemons {
             cliPrint("Restarting \(daemon)…")
-            let (_, status) = shell("launchctl kickstart -k \"\(daemon)\" 2>/dev/null")
+            let (_, status) = runDirect("/bin/launchctl", ["kickstart", "-k", daemon], discardStderr: true)
             if status == 0 {
                 cliSuccess("Restarted: \(daemon)")
             } else {
@@ -149,7 +151,7 @@ struct MDMFixSWUCommand {
         if let user = consoleUser() {
             let notifDaemon = "gui/\(user.uid)/com.apple.SoftwareUpdateNotificationManager"
             cliPrint("Restarting \(notifDaemon)…")
-            let (_, status) = shell("launchctl kickstart -k \"\(notifDaemon)\" 2>/dev/null")
+            let (_, status) = runDirect("/bin/launchctl", ["kickstart", "-k", notifDaemon], discardStderr: true)
             if status == 0 {
                 cliSuccess("Restarted notification manager")
             } else {

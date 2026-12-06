@@ -321,9 +321,16 @@ struct AutoCheckCommand {
                     Thread.sleep(forTimeInterval: 1.0)
                     // Launch directly (not via open -a) so --forced flag is always received
                     if let user = consoleUser() {
-                        let launchCmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state hardBlock --config \"\(cfgPath)\" --deferrals \(state.deferralCount) --forced > /dev/null 2>&1 &"
-                        shell(launchCmd)
-                        cliLog("[AutoCheck] Forced hardBlock launched directly (uid \(user.uid))")
+                        // Argument vector, no shell: user name and paths are never parsed.
+                        let launcher = Process()
+                        launcher.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                        launcher.arguments = ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--",
+                                              uiPath, "--state", "hardBlock", "--config", cfgPath, "--deferrals", String(state.deferralCount), "--forced"]
+                        launcher.standardInput = FileHandle.nullDevice
+                        launcher.standardOutput = FileHandle.nullDevice
+                        launcher.standardError = FileHandle.nullDevice
+                        if (try? launcher.run()) != nil { cliLog("[AutoCheck] Forced hardBlock launched directly (uid \(user.uid))") }
+                        else { cliLog("[AutoCheck] Forced hardBlock launch failed") }
                     }
                     Thread.sleep(forTimeInterval: 2.0)
                 }
@@ -761,16 +768,15 @@ extension AutoCheckCommand {
     /// retry. We never block the rest of auto-check on this — bad failure
     /// mode would be "non-system update fails → user never sees nudges."
     private func installNonSystemUpdatesQuietly() {
-        let (listOut, _) = shell("/usr/sbin/softwareupdate --list 2>&1 | head -200")
+        let (listFull, _) = runDirect("/usr/sbin/softwareupdate", ["--list"])
+        let listOut = listFull.components(separatedBy: "\n").prefix(200).joined(separator: "\n")
         let labels = parseNonSystemLabels(listOut)
         guard !labels.isEmpty else { return }
 
         cliLog("[AutoCheck] Non-system updates available: \(labels.count) — installing silently")
         for label in labels {
-            // Re-quote single quotes for shell safety
-            let safe = label.replacingOccurrences(of: "'", with: "'\\''")
-            let cmd  = "/usr/sbin/softwareupdate --install '\(safe)' --no-scan --agree-to-license 2>&1"
-            let (out, status) = shell(cmd)
+            // Argument vector: the label is never parsed by a shell.
+            let (out, status) = runDirect("/usr/sbin/softwareupdate", ["--install", label, "--no-scan", "--agree-to-license"])
             if status == 0 {
                 cliLog("[AutoCheck] Installed non-system update: \(label)")
             } else {
