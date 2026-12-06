@@ -1011,4 +1011,5 @@ check(liveAtRestart,"restart announcement is associated with a still-running chi
 runCredentialPolicyChecks { ok, name in check(ok, name) }
 runSelfUpdatePolicyChecks { ok, name in check(ok, name) }
 runShellSafetyChecks { ok, name in check(ok, name) }
+runPlatformParsingChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

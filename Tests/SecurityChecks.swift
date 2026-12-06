@@ -307,3 +307,94 @@ func runShellSafetyChecks(_ check: (Bool, String) -> Void) {
     check(PopupLaunchProtocol.openArguments(command: "/tmp/push-ui.app/Contents/MacOS/push-ui --state toast", binary: ui, ready: "r", result: "s") == nil,
           "a different UI binary is refused")
 }
+
+func runPlatformParsingChecks(_ check: (Bool, String) -> Void) {
+    // MARK: APFS volume ownership (representative diskutil output)
+    let owner = "3C7DB8EE-5EA4-4C18-A7E4-25C6C0F94667", standard = "8F0E2C55-1A2B-4C3D-9E8F-0123456789AB"
+    let appleSiliconPlist = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+    	<key>Users</key>
+    	<array>
+    		<dict>
+    			<key>APFSCryptoUserType</key>
+    			<string>LocalOpenDirectory</string>
+    			<key>APFSCryptoUserUUID</key>
+    			<string>\(owner)</string>
+    			<key>VolumeOwner</key>
+    			<true/>
+    		</dict>
+    		<dict>
+    			<key>APFSCryptoUserType</key>
+    			<string>LocalOpenDirectory</string>
+    			<key>APFSCryptoUserUUID</key>
+    			<string>\(standard)</string>
+    			<key>VolumeOwner</key>
+    			<false/>
+    		</dict>
+    		<dict>
+    			<key>APFSCryptoUserType</key>
+    			<string>PersonalRecovery</string>
+    			<key>APFSCryptoUserUUID</key>
+    			<string>EBC6C064-0000-11AA-AA11-00306543ECAC</string>
+    			<key>VolumeOwner</key>
+    			<true/>
+    		</dict>
+    	</array>
+    </dict>
+    </plist>
+    """
+    let siliconUsers = PlatformParsing.cryptoUsers(fromPlist: Data(appleSiliconPlist.utf8))
+    check(siliconUsers?.count == 3 && siliconUsers?.first?.type == "LocalOpenDirectory", "Apple silicon crypto-user plist parsed")
+    check(PlatformParsing.volumeOwnership(generatedUID: owner.lowercased(), users: siliconUsers) == .owner, "VolumeOwner true is reported as owner (case-insensitive UUID)")
+    check(PlatformParsing.volumeOwnership(generatedUID: standard, users: siliconUsers) == .notOwner,
+          "a listed crypto user with VolumeOwner false is NOT an owner (the old presence check said yes)")
+    check(PlatformParsing.volumeOwnership(generatedUID: "11111111-2222-3333-4444-555555555555", users: siliconUsers) == .notCryptoUser, "absent account is not a crypto user")
+    let intelPlist = appleSiliconPlist.replacingOccurrences(of: "\t\t\t<key>VolumeOwner</key>\n\t\t\t<true/>\n", with: "").replacingOccurrences(of: "\t\t\t<key>VolumeOwner</key>\n\t\t\t<false/>\n", with: "")
+    let intelUsers = PlatformParsing.cryptoUsers(fromPlist: Data(intelPlist.utf8))
+    check(intelUsers?.count == 3 && intelUsers?.allSatisfy({ $0.volumeOwner == nil }) == true, "Intel-style plist without VolumeOwner parsed")
+    check(PlatformParsing.volumeOwnership(generatedUID: owner, users: intelUsers) == .notReported, "no ownership flags means not reported, never owner")
+    let spaced = appleSiliconPlist.replacingOccurrences(of: "<key>VolumeOwner</key>", with: "<key>Volume Owner</key>")
+    check(PlatformParsing.volumeOwnership(generatedUID: owner, users: PlatformParsing.cryptoUsers(fromPlist: Data(spaced.utf8))) == .owner, "\"Volume Owner\" key spelling accepted")
+    let stringFlags = appleSiliconPlist.replacingOccurrences(of: "<true/>", with: "<string>Yes</string>").replacingOccurrences(of: "<false/>", with: "<string>No</string>")
+    check(PlatformParsing.volumeOwnership(generatedUID: standard, users: PlatformParsing.cryptoUsers(fromPlist: Data(stringFlags.utf8))) == .notOwner, "Yes/No string flags accepted")
+    check(PlatformParsing.cryptoUsers(fromPlist: Data("not a plist".utf8)) == nil, "malformed plist is unreadable")
+    check(PlatformParsing.volumeOwnership(generatedUID: owner, users: nil) == .unreadable, "unreadable output is never owner")
+
+    let appleSiliconText = """
+    Cryptographic users for disk3s5 (3 found)
+    |
+    +-- \(owner)
+    |   Type: Local Open Directory User
+    |   Volume Owner: Yes
+    |
+    +-- \(standard)
+    |   Type: Local Open Directory User
+    |   Volume Owner: No
+    |
+    +-- EBC6C064-0000-11AA-AA11-00306543ECAC
+        Type: Personal Recovery User
+        Volume Owner: Yes
+    """
+    let textUsers = PlatformParsing.cryptoUsers(fromText: appleSiliconText)
+    check(textUsers?.count == 3 && textUsers?[0].type == "Local Open Directory User", "Apple silicon text output parsed")
+    check(PlatformParsing.volumeOwnership(generatedUID: owner, users: textUsers) == .owner && PlatformParsing.volumeOwnership(generatedUID: standard, users: textUsers) == .notOwner,
+          "text Volume Owner flags read per user")
+    let intelText = """
+    Cryptographic users for disk1s5 (2 found)
+    |
+    +-- \(owner)
+    |   Type: Local Open Directory User
+    |
+    +-- EBC6C064-0000-11AA-AA11-00306543ECAC
+        Type: Personal Recovery User
+    """
+    check(PlatformParsing.volumeOwnership(generatedUID: owner, users: PlatformParsing.cryptoUsers(fromText: intelText)) == .notReported, "Intel text output reports no ownership")
+    check(PlatformParsing.cryptoUsers(fromText: "Error: -69808: Some information was unavailable") == nil, "diskutil error text is unreadable")
+    check(PlatformParsing.cryptoUsers(fromText: "Cryptographic users for disk3s5 (1 found)\n+-- not-a-uuid\n") == nil, "malformed UUID rejected")
+
+    check(PlatformParsing.generatedUID(fromDSCL: "GeneratedUID: \(owner.lowercased())\n") == owner, "GeneratedUID parsed from dscl")
+    check(PlatformParsing.generatedUID(fromDSCL: "No such key: GeneratedUID\n") == nil, "missing GeneratedUID rejected")
+}

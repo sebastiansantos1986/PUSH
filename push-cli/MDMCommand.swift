@@ -82,7 +82,16 @@ struct MDMCheckCommand {
             cliPrint("")
             cliInfo("Console user:", user.name)
             cliInfo("Secure Token:", userHasSecureToken(user.name) ? "✅ Yes" : "❌ No")
-            cliInfo("Volume Owner:", userIsVolumeOwner(user.name) ? "✅ Yes" : "❌ No")
+            let ownership = volumeOwnership(user.name)
+            let ownerText: String
+            switch ownership {
+            case .owner: ownerText = "✅ Yes"
+            case .notOwner: ownerText = "❌ No"
+            case .notCryptoUser: ownerText = "❌ No (not an APFS cryptographic user)"
+            case .notReported: ownerText = isAppleSilicon() ? "⚠️  Not reported by diskutil" : "Not applicable (Intel)"
+            case .unreadable: ownerText = "⚠️  Unknown (diskutil output could not be read)"
+            }
+            cliInfo("Volume Owner:", ownerText)
 
             // Admin check
             let (groups, _) = runDirect("/usr/bin/id", ["-Gn", user.name], discardStderr: true)

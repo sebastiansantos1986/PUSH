@@ -763,6 +763,12 @@ struct InstallWorkflow {
         guard code == 0, status.lowercased().contains("enabled") else {
             showError("The authorizing account needs Secure Token. Please contact IT.", uiPath: uiPath, cfgPath: cfgPath); return false
         }
+        // Diagnostic only: Apple silicon installs need a volume owner. A wrong
+        // verdict here must not block an installation macOS itself would accept.
+        let ownership = volumeOwnership(creds.username)
+        if ownership == .notOwner || ownership == .notCryptoUser {
+            cliLog("[Install] Warning: the authorizing account is not an APFS volume owner; the installer may refuse it")
+        }
         return true
     }
 
