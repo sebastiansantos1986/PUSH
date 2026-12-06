@@ -95,12 +95,12 @@ struct DashboardCommand {
         let statusBg     = compliant ? "rgba(48,209,88,0.12)" : "rgba(255,69,58,0.12)"
         let deferColor   = deferralPct > 66 ? "#ff453a" : deferralPct > 33 ? "#ff9500" : "#30d158"
         let accent       = accentHex.isEmpty ? "#0A84FF" : accentHex
-        let org          = orgName.isEmpty ? "PUSH" : orgName
+        let org          = TextSafety.htmlEscaped(orgName.isEmpty ? "PUSH" : orgName)
         let deadlineStr  = deadline.isEmpty ? "Not set" : deadline.prefix(10).description
         let daysStr      = daysUntilDeadline.map { "\($0) days" } ?? "—"
         let reasonsHTML  = deferralReasons.isEmpty
             ? "<span style='color:#888'>None recorded</span>"
-            : deferralReasons.map { "<span style='background:#2a2a2e;padding:3px 8px;border-radius:4px;font-size:12px'>\($0)</span>" }.joined(separator: " ")
+            : deferralReasons.map { "<span style='background:#2a2a2e;padding:3px 8px;border-radius:4px;font-size:12px'>\(TextSafety.htmlEscaped(TextSafety.singleLine($0)))</span>" }.joined(separator: " ")
 
         return """
 <!DOCTYPE html>

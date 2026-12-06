@@ -371,8 +371,10 @@ func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> 
             cliLog("[UI] Window reported visible in the console session")
         }
         var receipt:Int32?
-        if let properties=try? resultFile.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),properties.isRegularFile==true,properties.isSymbolicLink != true,(properties.fileSize ?? Int.max)<=4096,
-           let bytes=try? Data(contentsOf:resultFile) {receipt=PopupResultReceipt.decode(bytes,session:session.lastPathComponent)}
+        // The session folder is owned by the desktop user, who can swap the receipt
+        // for a symlink, FIFO or device at any time: read it only through the
+        // opened descriptor (see OwnedFileRead), never by path.
+        if let bytes=OwnedFileRead.read(resultFile.path,ownerUID:UInt32(user.uid),maxBytes:4096) {receipt=PopupResultReceipt.decode(bytes,session:session.lastPathComponent)}
         let launcherExited = !process.isRunning
         if launcherExited && !recordedLauncherExit {recordedLauncherExit=true;cliLog("[UI] Launcher exited with status \(process.terminationStatus); waiting for the popup receipt independently")}
         let launcherFailed=launcherExited && (process.terminationReason != .exit || process.terminationStatus != 0)

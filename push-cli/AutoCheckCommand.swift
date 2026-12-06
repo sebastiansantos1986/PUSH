@@ -464,7 +464,7 @@ struct AutoCheckCommand {
 
             // Capture deferral reason if user provided one
             let reasonFile = "/tmp/push-deferral-reason"
-            if let reason = readConsoleUserSidecar(reasonFile).map({ String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)) }),
+            if let reason = readConsoleUserSidecar(reasonFile).map({ TextSafety.singleLine($0) }),
                !reason.isEmpty {
                 state.deferralReasons.append(reason)
                 cliLog("[AutoCheck] Deferral reason: \(reason)")
@@ -628,7 +628,8 @@ struct AutoCheckCommand {
     }
 
     private func sendWebhook(config: CLIConfig, update: DetectedUpdate, deadline: String) {
-        guard let url = URL(string: config.auto.adminWebhookURL) else { return }
+        // The webhook URL is a secret (it authorizes posting): never logged; HTTPS only.
+        guard let url = URL(string: config.auto.adminWebhookURL), url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return }
         let type = update.isMajor ? "Major Upgrade" : "Minor Update"
         let body = try? JSONSerialization.data(withJSONObject: [
             "text": "🔔 *PUSH Auto-Detection*\n*Host:* \(ProcessInfo.processInfo.hostName)\n*Update:* \(update.name) \(update.version) (\(type))\n*Deadline:* \(deadline)"
@@ -891,14 +892,6 @@ func compatibleMistUpdates(binary: String, current: String) throws -> [AutoCheck
 /// links and at most 4 KiB. A symlink planted by another account can no longer
 /// make root copy an arbitrary file into state, logs or Jamf inventory.
 func readConsoleUserSidecar(_ path: String) -> String? {
-    guard let user = consoleUser() else { return nil }
-    let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-    guard fd >= 0 else { return nil }
-    defer { close(fd) }
-    var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, Int(info.st_uid) == user.uid,
-          info.st_nlink == 1, info.st_size <= 4096 else { return nil }
-    let data = FileHandle(fileDescriptor: fd, closeOnDealloc: false).readDataToEndOfFile()
-    guard data.count <= 4096 else { return nil }
+    guard let user = consoleUser(), let data = OwnedFileRead.read(path, ownerUID: UInt32(user.uid), maxBytes: 4096) else { return nil }
     return String(data: data, encoding: .utf8)
 }

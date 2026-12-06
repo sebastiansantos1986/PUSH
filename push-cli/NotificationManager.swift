@@ -160,7 +160,8 @@ struct NotificationManager {
         let sema = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: req) { data, resp, err in
             if let err {
-                cliLog("[Webhook] Send failed: \(err.localizedDescription)")
+                // Error text can embed the request URL, which is a secret: log the code only.
+                cliLog("[Webhook] Send failed (error code \((err as NSError).code))")
             } else if let http = resp as? HTTPURLResponse {
                 let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 if http.statusCode == 200 || http.statusCode == 202 {
