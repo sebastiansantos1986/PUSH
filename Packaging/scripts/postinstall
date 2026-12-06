@@ -41,20 +41,92 @@ fi
 # Remove the legacy LAPS API secret from the System Keychain (its value is never read).
 /usr/bin/security delete-generic-password -s com.push.autoupdate -a push_jamf_laps_secret \
     /Library/Keychains/System.keychain >/dev/null 2>&1 || true
-# Older tools wrote empty credential placeholders (for example localPassword: "").
-# PUSH now refuses any credential key, so remove only EMPTY placeholders. A key that
-# still has a value is left untouched and PUSH refuses the file until IT removes it.
-config="$base/config.yaml"
-if [[ -f "$config" && ! -L "$config" && "$(/usr/bin/stat -f %u "$config")" == 0 ]]; then
-    placeholder='^[[:space:]]+(localPassword|accountPassword|clientSecret|password|secret|token)[[:space:]]*:[[:space:]]*(""|'"''"')[[:space:]]*(#.*)?$'
-    if /usr/bin/grep -Eq "$placeholder" "$config"; then
-        migrated="$(/usr/bin/mktemp "$base/.config-migrate.XXXXXX")"
-        /usr/bin/grep -Ev "$placeholder" "$config" > "$migrated" || true
-        /usr/sbin/chown root:wheel "$migrated"
-        /bin/chmod "$(/usr/bin/stat -f %Lp "$config")" "$migrated"
-        /bin/mv -f "$migrated" "$config"
+# PUSH refuses any credential key in YAML. Older configs and their backups may
+# hold plain-text passwords or Jamf API secrets in world-readable files. For every
+# affected file: restrict it to root (0600) first, then remove each credential key
+# and its value (including multi-line values, credential comments and flow-style
+# lines), and log only the key paths. The live config regains its previous mode
+# once the values are gone because push-ui reads it as the user; backups stay 0600.
+# BEGIN PUSH CREDENTIAL SCRUB
+# shellcheck disable=SC2016 # awk program, expanded by awk not the shell
+scrub_program='
+function norm(k) { k = tolower(k); gsub(/["_'"'"'-]/, "", k); return k }
+function iscred(k,    n, i, s) {
+    n = norm(k)
+    if (n in names) return 1
+    for (i = 1; i <= nsuffix; i++) { s = suffix[i]; if (length(n) >= length(s) && substr(n, length(n) - length(s) + 1) == s) return 1 }
+    return 0
+}
+function note(what) { print what > report; found = 1 }
+BEGIN {
+    split("password passwd pass pwd pw passcode secret token apikey apitoken apisecret clientsecret privatekey passphrase credential credentials accesskey secretkey signingkey", list, " ")
+    for (i in list) names[list[i]] = 1
+    nsuffix = split("password passwd pw passcode secret token apikey privatekey passphrase credential credentials accesskey secretkey signingkey", suffix, " ")
+    block = -1; depth = 0
+}
+{
+    line = $0
+    match(line, /^ */); indent = RLENGTH; text = substr(line, indent + 1)
+    if (block >= 0) { if (text == "" || indent > block) next; block = -1 }
+    if (text ~ /^#/) {
+        body = text; sub(/^#+ */, "", body); c = index(body, ":")
+        if (c > 0 && iscred(substr(body, 1, c - 1))) { note("line " NR " (comment)"); next }
+        print line; next
+    }
+    while (text ~ /^- /) { sub(/^- +/, "", text); indent += 2 }
+    lower = tolower(text)
+    if (text ~ /^[{[?]/ || text ~ /:[ ]*[{]/) {
+        if (lower ~ /(password|passwd|pw|passcode|secret|token|apikey|api_key|privatekey|private_key|accesskey|secretkey|signingkey|passphrase|credentials?)["'"'"']?[ ]*:/) { note("line " NR " (flow-style)"); next }
+        print line; next
+    }
+    c = index(text, ":")
+    if (c == 0) { print line; next }
+    key = substr(text, 1, c - 1); value = substr(text, c + 1); sub(/^ +/, "", value)
+    while (depth > 0 && level[depth] >= indent) depth--
+    path = ""; for (i = 1; i <= depth; i++) path = path stack[i] "."
+    if (iscred(key)) {
+        note(path key)
+        block = indent
+        next
+    }
+    if (value == "" || value ~ /^#/) { depth++; level[depth] = indent; stack[depth] = key }
+    else if (value ~ /^[|>]/) block = indent
+    print line
+}'
+scrub_credentials() {
+    local file="$1" live="$2" report scrubbed mode
+    [[ -f "$file" && ! -L "$file" && "$(/usr/bin/stat -f %u "$file")" == 0 ]] || return 0
+    report="$(/usr/bin/mktemp "$base/.scrub-report.XXXXXX")"
+    scrubbed="$(/usr/bin/mktemp "$(/usr/bin/dirname "$file")/.push-scrub.XXXXXX")"
+    if ! /usr/bin/awk -v report="$report" "$scrub_program" "$file" > "$scrubbed"; then
+        /bin/chmod 600 "$file"; /bin/rm -f "$scrubbed" "$report"
+        echo "PUSH: could not scan $file for credentials; it is now readable by root only." >&2
+        return 0
     fi
-fi
+    if [[ -s "$report" ]]; then
+        mode="$(/usr/bin/stat -f %Lp "$file")"
+        /usr/sbin/chown root:wheel "$file"; /bin/chmod 600 "$file"
+        /usr/sbin/chown root:wheel "$scrubbed"
+        if [[ "$live" == live ]]; then /bin/chmod "$mode" "$scrubbed"; else /bin/chmod 600 "$scrubbed"; fi
+        /bin/mv -f "$scrubbed" "$file"
+        echo "PUSH: removed credential keys from $file: $(/usr/bin/paste -sd, - < "$report")." >&2
+        echo "PUSH: rotate every password or API secret that was stored in this file." >&2
+    else
+        /bin/rm -f "$scrubbed"
+    fi
+    /bin/rm -f "$report"
+}
+# END PUSH CREDENTIAL SCRUB
+for live_config in "$base/config.yaml" "$base/config.json" "$base"/self-service/*.yaml; do
+    [[ -e "$live_config" ]] && scrub_credentials "$live_config" live
+done
+for backup_folder in /Library/Management/PUSH-backups "$base/config-backups"; do
+    [[ -d "$backup_folder" && ! -L "$backup_folder" && "$(/usr/bin/stat -f %u "$backup_folder")" == 0 ]] || continue
+    /bin/chmod 700 "$backup_folder"
+    while IFS= read -r -d '' backup_file; do
+        scrub_credentials "$backup_file" backup
+    done < <(/usr/bin/find "$backup_folder" -type f \( -name 'config*' -o -name '*.yaml' -o -name '*.yml' \) -print0)
+done
 if [[ -e /usr/local/bin/push-cli && ! -L /usr/local/bin/push-cli ]]; then
     /bin/rm /usr/local/bin/push-cli
 fi
