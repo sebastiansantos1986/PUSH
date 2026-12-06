@@ -74,8 +74,9 @@ struct DownloadCommand {
 
     private func runNativeWithLabel(label: String, config: CLIConfig) {
         let user    = consoleUser()
-        let pwd     = config.auth.localPassword.isEmpty ? nil : config.auth.localPassword
-        let acct    = config.auth.localAccount.isEmpty  ? nil : config.auth.localAccount
+        // Download-only: no password is read here (YAML never holds one).
+        let pwd: String? = nil
+        let acct: String? = nil
 
         cliLog("[Download] Running: softwareupdate --download \"\(label)\" [as: \(user?.name ?? "root")]")
         cliPrint("Downloading via softwareupdate… (this may take a while)")

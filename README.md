@@ -48,6 +48,8 @@ A same-generation update uses Apple Software Update when an eligible matching up
 
 Saved valid login Keychain credentials can be reused. With user authorization enabled, missing or invalid credentials prompt the logged-in user. The password is handed to the installer privately through stdin. Cancelled or failed authorization stops the request. Managed authorization remains available for workflows that require it.
 
+Client Macs never hold Jamf API or LAPS credentials, and PUSH refuses to load a configuration that contains a password, secret or token key. Authorization sources (`userKeychain`, `userPrompt`, `brokerURL`, `systemKeychain`) and the server contract for a just-in-time credential broker are described in [Installation authorization and the credential broker](docs/CREDENTIAL-BROKER.md).
+
 See [Self Service setup and authorization](docs/SELF-SERVICE.md) for scope, permissions and troubleshooting.
 
 ## Required-update reminders

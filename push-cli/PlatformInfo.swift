@@ -34,6 +34,15 @@ func isAppleSilicon() -> Bool {
     }.hasPrefix("arm")
 }
 
+// MARK: - Serial number
+
+/// Hardware serial number via IOKit's registry, without a shell. Empty if unknown.
+func machineSerialNumber() -> String {
+    let (output, status) = runDirect("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], discardStderr: true)
+    guard status == 0 else { return "" }
+    return PlatformParsing.serialNumber(fromIORegistry: output) ?? ""
+}
+
 // MARK: - User state
 
 /// Returns true if a real user (not root/loginwindow) is at the console.

@@ -947,11 +947,11 @@ check(campaign.auto.enabled && campaign.entra.enabled && !campaign.update.deadli
 check(SelfServiceOfferPolicy.isolated(campaign,major:26,version:"27.0",running:"15.7")==nil,"offer rejects a mismatched selected version")
 var offerState=CLIDeferralState();offerState.deferralCount=3;offerState.beginInstallation(target:"26.10",running:"15.7",boot:1,origin:"selfService")
 check(offerState.installOrigin=="selfService" && offerState.deferralCount==3,"offer records install origin without resetting campaign deferrals")
-var installedAuthorization=CLIConfig();installedAuthorization.auth.localAccount="managed-admin";installedAuthorization.auth.localPassword="fixture-only";installedAuthorization.auto.enabled=true;installedAuthorization.update.deadline="2026-01-01T00:00:00Z"
+var installedAuthorization=CLIConfig();installedAuthorization.auth.localAccount="managed-admin";installedAuthorization.auth.credentialSources="userKeychain,brokerURL";installedAuthorization.broker.campaignID="fixture-campaign";installedAuthorization.auto.enabled=true;installedAuthorization.update.deadline="2026-01-01T00:00:00Z"
 let authorizedOffer=SelfServiceOfferPolicy.withManagedAuthorization(isolated,installed:installedAuthorization)
-check(authorizedOffer.auth.localAccount=="managed-admin" && authorizedOffer.auth.localPassword.isEmpty && authorizedOffer.auth.promptUserForInstall,"offer prefers configured managed account with existing prompt as fallback, without importing plaintext local password")
+check(authorizedOffer.auth.localAccount=="managed-admin" && authorizedOffer.auth.credentialSources=="userKeychain,brokerURL" && authorizedOffer.broker.campaignID=="fixture-campaign" && authorizedOffer.auth.promptUserForInstall,"offer inherits installed authorization sources and broker settings")
 check(!authorizedOffer.auto.enabled && authorizedOffer.update.deadline.isEmpty,"authorization inheritance cannot reactivate campaign settings")
-check(installedAuthorization.auth.localPassword=="fixture-only" && installedAuthorization.auto.enabled,"authorization inheritance preserves installed policy")
+check(installedAuthorization.auth.localAccount=="managed-admin" && installedAuthorization.auto.enabled,"authorization inheritance preserves installed policy")
 SelfServiceUpgradeCommand(args:["--major","26","--dry-run"]).run()
 check(true,"offer dry-run returns before root, configuration, catalog, Keychain and installer access")
 for (name,version,expected) in [("macOS 26","26","macOS 26"),("macOS 26","26.2.1","macOS 26.2.1"),("macOS Tahoe 26.0","26.2","macOS Tahoe 26.2"),("macOS Tahoe","26.2","macOS Tahoe 26.2"),("macOS","27.0","macOS 27.0"),("","27.1","macOS 27.1"),("macOS Tahoe","","macOS Tahoe")] {
@@ -1006,4 +1006,5 @@ check(observedProcess.1==0 && observedProcess.0.contains("Preparing: 45.0%"),"ha
 check(restartCount==1,"duplicate preparation signals announce restart only once")
 check(liveAtRestart,"restart announcement is associated with a still-running child")
 
+runCredentialPolicyChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

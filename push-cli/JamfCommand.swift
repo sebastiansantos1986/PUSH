@@ -8,17 +8,25 @@
 // Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
 // ==============================================================================
 
-// JamfCommand.swift — `push-cli jamf …` subcommands
+// JamfCommand.swift — Jamf API credential cleanup on client Macs
 //
-// Currently manages the Jamf LAPS API client secret in the System Keychain.
+// Client Macs no longer hold Jamf API credentials. A LAPS-capable API client on
+// every Mac meant one compromised Mac could read every Mac's LAPS password.
+// Installation authorization now uses user authorization or a credential broker
+// (docs/CREDENTIAL-BROKER.md).
 //
 // Usage:
-//   sudo push-cli jamf set-laps-secret           # prompts securely
-//   sudo push-cli jamf show-laps                 # shows non-secret LAPS status
-//   sudo push-cli jamf clear-laps-secret         # removes from keychain
-//   sudo push-cli jamf test-laps                 # attempts a real fetch, prints nothing
+//   sudo push-cli jamf clear-laps-secret   # removes a legacy secret from the System Keychain
+//   push-cli jamf show-laps                # reports leftover legacy LAPS settings
 
 import Foundation
+
+/// Legacy System Keychain location of the Jamf LAPS API client secret (≤ 1.16.x).
+/// Used only to detect and remove it; PUSH never reads it.
+let kLegacyJamfLapsKeychainService = "com.push.autoupdate"
+let kLegacyJamfLapsKeychainAccount = "push_jamf_laps_secret"
+
+let jamfAPICredentialsRefusal = "Jamf API credentials are not allowed on client Macs; use user authorization (auth.credentialSources: userKeychain,userPrompt) or a credential broker."
 
 struct JamfCommand {
     let args: [String]
@@ -27,98 +35,37 @@ struct JamfCommand {
 
     func run() {
         switch subcommand {
-        case "set-laps-secret":    JamfSetLapsSecretCommand(args: rest).run()
         case "show-laps":          JamfShowLapsCommand(args: rest).run()
         case "clear-laps-secret":  JamfClearLapsSecretCommand(args: rest).run()
-        case "test-laps":          JamfTestLapsCommand(args: rest).run()
+        case "set-laps-secret", "test-laps":
+            cliError(jamfAPICredentialsRefusal)
+            cliPrint("Remove any stored secret with: sudo push-cli jamf clear-laps-secret")
+            exit(1)
         default:
             cliError("Unknown jamf subcommand '\(subcommand)'.")
-            cliPrint("Usage: push-cli jamf <set-laps-secret|show-laps|clear-laps-secret|test-laps>")
+            cliPrint("Usage: push-cli jamf <show-laps|clear-laps-secret>")
             exit(1)
         }
     }
 }
 
-// MARK: - Set LAPS secret
-
-struct JamfSetLapsSecretCommand {
-    let args: [String]
-
-    func run() {
-        guard getuid() == 0 else {
-            cliError("jamf set-laps-secret requires root. Run: sudo push-cli jamf set-laps-secret")
-            exit(1)
-        }
-
-        guard let rawSecret = getpass("Jamf LAPS API client secret (input hidden): ") else {
-            cliError("Could not read secret"); exit(1)
-        }
-        let secret = String(cString: rawSecret)
-        guard !secret.isEmpty else {
-            cliError("Secret cannot be empty"); exit(1)
-        }
-
-        let addStatus: Int32 = PushKeychain.save(service: kJamfLapsKeychainService,
-            account: kJamfLapsKeychainAccount, password: secret, system: true) ? 0 : 1
-
-        if addStatus == 0 {
-            cliSuccess("Jamf LAPS client secret stored in System Keychain")
-            cliLog("[Jamf] Stored LAPS client secret in System Keychain")
-
-            if let cfgPath = resolvedConfigPath {
-                do {
-                    let yaml = try String(contentsOfFile: cfgPath, encoding: .utf8)
-                    let updated = updatingYAMLString(yaml, section: ["jamf", "laps"], field: "clientSecret", value: "")
-                    try updated.write(toFile: cfgPath, atomically: true, encoding: .utf8)
-                    cliSuccess("Plaintext LAPS secret removed from config")
-                } catch { cliError("Secret stored, but plaintext config cleanup failed."); exit(1) }
-            }
-            cliPrint("")
-            cliPrint("Verify:       sudo push-cli jamf show-laps")
-            cliPrint("Test fetch:   sudo push-cli jamf test-laps")
-        } else {
-            cliError("Failed to store secret in System Keychain (exit \(addStatus))")
-            exit(1)
-        }
-    }
-}
-
-// MARK: - Show LAPS status (non-secret)
+// MARK: - Show leftover legacy LAPS settings (non-secret)
 
 struct JamfShowLapsCommand {
     let args: [String]
 
     func run() {
-        let cfg = try? loadConfig()
-        cliSection("🔐 Jamf LAPS Status")
+        cliSection("🔐 Jamf LAPS (removed from client Macs)")
         cliDivider()
-
-        guard let c = cfg else {
-            cliError("Could not load config")
-            return
-        }
-
-        cliInfo("Enabled:",      c.jamf.laps.enabled ? "✅ Yes" : "No")
-        cliInfo("Jamf URL:",     c.jamf.url.isEmpty ? "(not set)" : c.jamf.url)
-        cliInfo("Account name:", c.jamf.laps.accountName.isEmpty ? "(not set)" : c.jamf.laps.accountName)
-        cliInfo("Client ID:",    c.jamf.laps.clientId.isEmpty ? "(not set)" : c.jamf.laps.clientId)
-
-        let kcHas     = jamfLapsKeychainSecretExists()
-        let yamlHas   = !c.jamf.laps.clientSecret.isEmpty
-        if kcHas {
-            cliInfo("Secret:", "✅ Stored in System Keychain")
-        } else if yamlHas {
-            cliInfo("Secret:", "⚠️  Plain text in config.yaml (migrate: sudo push-cli jamf set-laps-secret)")
-        } else {
-            cliInfo("Secret:", "❌ Not set")
-        }
-
-        let serial = machineSerialNumber()
-        cliInfo("Serial #:",     serial.isEmpty ? "(could not detect)" : serial)
+        cliPrint(jamfAPICredentialsRefusal)
+        let ignored = resolvedConfigPath.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { CLIConfig.ignoredJamfAPIKeys(in: $0) } ?? []
+        cliInfo("Ignored config keys:", ignored.isEmpty ? "none" : ignored.joined(separator: ", "))
+        let legacySecret = getuid() == 0 && PushKeychain.exists(service: kLegacyJamfLapsKeychainService, account: kLegacyJamfLapsKeychainAccount, system: true)
+        cliInfo("Legacy Keychain secret:", getuid() != 0 ? "(run with sudo to check)" : (legacySecret ? "⚠️  Present — remove: sudo push-cli jamf clear-laps-secret" : "None"))
     }
 }
 
-// MARK: - Clear LAPS secret
+// MARK: - Clear legacy LAPS secret
 
 struct JamfClearLapsSecretCommand {
     let args: [String]
@@ -128,47 +75,12 @@ struct JamfClearLapsSecretCommand {
             cliError("jamf clear-laps-secret requires root. Run: sudo push-cli jamf clear-laps-secret")
             exit(1)
         }
-        let status: Int32 = PushKeychain.delete(service: kJamfLapsKeychainService,
-            account: kJamfLapsKeychainAccount, system: true) ? 0 : 1
-        if status == 0 || status == 44 {
-            cliSuccess("Jamf LAPS client secret cleared from keychain")
-            cliLog("[Jamf] LAPS client secret removed from keychain")
+        if PushKeychain.delete(service: kLegacyJamfLapsKeychainService, account: kLegacyJamfLapsKeychainAccount, system: true) {
+            cliSuccess("Legacy Jamf LAPS client secret removed from the System Keychain (if it was present)")
+            cliPrint("Rotate that Jamf API client secret in Jamf Pro: it was readable by root on every Mac that held it.")
+            cliLog("[Jamf] Legacy LAPS client secret removal requested")
         } else {
-            cliError("Failed to clear secret from keychain (exit \(status))")
-            exit(1)
-        }
-    }
-}
-
-// MARK: - Test LAPS fetch (diagnosis)
-
-struct JamfTestLapsCommand {
-    let args: [String]
-
-    func run() {
-        guard getuid() == 0 else {
-            cliError("jamf test-laps requires root. Run: sudo push-cli jamf test-laps")
-            exit(1)
-        }
-        guard let cfg = try? loadConfig() else {
-            cliError("Could not load config"); exit(1)
-        }
-
-        cliSection("🧪 Testing Jamf LAPS fetch")
-        cliDivider()
-        cliInfo("Jamf URL:",   cfg.jamf.url)
-        cliInfo("Account:",    cfg.jamf.laps.accountName)
-        cliInfo("Serial:",     machineSerialNumber())
-        cliPrint("")
-
-        do {
-            let result = try JamfLAPSClient(config: cfg).fetchPassword()
-            cliSuccess("Fetched LAPS password for '\(result.username)' (\(result.password.count) characters)")
-            cliPrint("")
-            cliPrint("Password is NOT printed here for security.")
-            cliPrint("If this succeeded, push-cli install will succeed on this machine.")
-        } catch {
-            cliError("LAPS fetch failed: \(error)")
+            cliError("Failed to remove the legacy secret from the System Keychain")
             exit(1)
         }
     }

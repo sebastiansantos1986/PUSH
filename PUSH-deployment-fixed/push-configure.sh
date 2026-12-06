@@ -183,27 +183,22 @@ set_config jamf.binaryPath "/usr/local/bin/jamf"
 set_config jamf.reportEAAfterCheck true
 
 JAMF_URL="${6:-}"
-JAMF_CLIENT_ID="${7:-}"
-JAMF_CLIENT_SECRET="${8:-}"
+# Parameters 7 and 8 (Jamf API client ID/secret) are no longer accepted: client
+# Macs never hold Jamf API credentials (PUSH 1.17+).
+if [[ -n "${7:-}${8:-}" ]]; then echo "Ignoring Jamf API credential parameters 7/8: not allowed on client Macs." >&2; fi
 
 if [[ -n "$JAMF_URL" ]];           then set_config jamf.url "$JAMF_URL"; fi
-if [[ -n "$JAMF_CLIENT_ID" ]];     then set_config jamf.clientId "$JAMF_CLIENT_ID"; fi
-if [[ -n "$JAMF_CLIENT_SECRET" ]]; then set_config jamf.clientSecret "$JAMF_CLIENT_SECRET"; fi
 
 # ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  APPLE SILICON AUTH                                                         ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
-ADMIN_ACCOUNT="${4:-}"
-ADMIN_PASSWORD="${5:-}"
-
-if [[ -n "$ADMIN_ACCOUNT" && -n "$ADMIN_PASSWORD" ]]; then
-    echo "Storing credentials for '$ADMIN_ACCOUNT' in System Keychain..."
-    $CLI auth set-password --account "$ADMIN_ACCOUNT" <<< "$ADMIN_PASSWORD"
-    echo "Credentials stored."
-else
-    echo "No credentials provided — PUSH will prompt user at install time."
-fi
+# Parameters 4/5 (shared admin account/password) are no longer accepted: a Jamf
+# script parameter is stored in Jamf and visible to policy readers, and a shared
+# admin password on every Mac is one compromise away from all of them.
+if [[ -n "${4:-}${5:-}" ]]; then echo "Ignoring admin credential parameters 4/5; use user authorization or a credential broker." >&2; fi
+set_config auth.promptUserForInstall true
+echo "PUSH will use the logged-in user's authorization at install time."
 
 # ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  RESET DEADLINE                                                             ║

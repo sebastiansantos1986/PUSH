@@ -98,22 +98,15 @@ func printHelp() {
   auth clear                Remove credentials from keychain
 
 \u{001B}[1mMDM / JAMF\u{001B}[0m
-  mdm push                Push MDM install for configured target version
-  mdm push --minor        Push latest minor update via MDM
-  mdm push --major        Push latest major upgrade via MDM
-  mdm push --version 26.4 Push specific version via MDM
-  mdm download            Push download-only via MDM
   mdm check               Check MDM enrollment + bootstrap token + user auth
   mdm recon               Submit Jamf inventory (jamf recon)
   mdm fix-swu             Restart softwareupdate daemons
-  jamf set-laps-secret    Store Jamf LAPS API client secret in System Keychain
-  jamf show-laps          Show LAPS configuration status
-  jamf clear-laps-secret  Remove stored LAPS API client secret
-  jamf test-laps          Attempt a real LAPS fetch (for diagnosis)
+  jamf show-laps          Report leftover legacy Jamf API/LAPS settings (no longer used)
+  jamf clear-laps-secret  Remove a legacy LAPS API client secret from the System Keychain
   grace grant --days 7    Grant IT grace period extension
   grace status            Check active grace period
   grace revoke            Remove grace period
-  self-update             Update push-cli to latest version
+  self-update             Install a newer signed, notarized PUSH package (off by default; selfUpdate.enabled)
   self-update --check     Check if update is available (exit 0=current, 1=available)
   dashboard               Generate HTML compliance dashboard
   dashboard --open        Generate and open in browser

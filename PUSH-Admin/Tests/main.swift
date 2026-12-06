@@ -39,7 +39,9 @@ check(!imported.yaml.contains("PRIVATE-CREDENTIAL") && !imported.yaml.contains("
 check(imported.yaml.contains("# keep my comment") && imported.yaml.contains("customField: \"keep this\"") && imported.yaml.contains("custom:\n  flag: true"),"unknown fields and unrelated comments preserved")
 check(imported.value("auth.localAccount")=="managedadmin","managed account imported")
 let importedEngine = CLIConfig.parse(yaml:imported.yaml)
-check(importedEngine.jamf.laps.enabled && importedEngine.jamf.laps.clientId=="public-id","export uses engine-compatible top-level LAPS")
+check(!imported.yaml.contains("laps:") && !imported.yaml.contains("public-id") && !imported.yaml.contains("localPassword"),"Jamf API/LAPS settings and credential keys are dropped from client YAML")
+check(CLIConfig.forbiddenCredentialKeys(in:imported.yaml).isEmpty && CLIConfig.ignoredJamfAPIKeys(in:imported.yaml).isEmpty,"exported YAML passes the engine credential policy")
+check(CLIConfig.forbiddenCredentialKeys(in:source)==["auth.localPassword","laps.clientSecret"],"engine names every credential key in the original import")
 check(importedEngine.debug.dryRun && !importedEngine.update.autoInstallAfterDeadline,"missing imported values match the effective UI defaults")
 imported.edits["ui.appName"]="PUSH Admin Test"
 check(CLIConfig.parse(yaml:imported.yaml).ui.appName=="PUSH Admin Test","form change round-trips through engine parser")

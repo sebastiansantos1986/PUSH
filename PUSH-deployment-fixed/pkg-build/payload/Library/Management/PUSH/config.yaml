@@ -126,27 +126,12 @@ jamf:
   eaName: "OS Update Compliance"
   binaryPath: "/usr/local/bin/jamf"
   reportEAAfterCheck: true
-  # OAuth (client credentials) — recommended for Jamf Pro 10.48+
-  clientId: ""
-  clientSecret: ""
-  # Legacy API account (used if clientId/clientSecret are empty)
-  accountName: ""
-  accountPassword: ""
-  # Computer ID override — auto-detected via serial number if empty
-  computerId: ""
+  # Client Macs never hold Jamf API credentials (PUSH 1.17+). See docs/CREDENTIAL-BROKER.md.
 
-# Jamf LAPS integration — see PUSH-fixed/config.yaml for full docs
-laps:
-  enabled: false
-  accountName: "CasperLocalAdmin"
-  clientId: ""
-  clientSecret: ""     # prefer: sudo push-cli jamf set-laps-secret
-
-# Local auth for Apple Silicon
-# If empty, PUSH will prompt the logged-in user at install time (recommended).
+# Installation authorization. Passwords are never accepted in this file.
 auth:
-  localAccount: ""
-  localPassword: ""
+  promptUserForInstall: true
+  credentialSources: ""
 
 logging:
   maxLogSizeMB: 10

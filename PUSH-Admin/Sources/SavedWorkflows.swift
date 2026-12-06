@@ -83,7 +83,7 @@ struct SavedWorkflow:Codable,Identifiable {
     }
     func validate()throws {
         guard formatVersion==1,!name.isEmpty,name.count<=100,document.formatIssues.isEmpty,document.workflowBaseline==nil else {throw AdminError.message("This saved workflow has an unsupported or invalid format.")}
-        guard ConfigDocument.load(document.source,name:name).source==document.source,!document.edits.contains(where:{ConfigDocument.sensitive.contains(String($0.key.split(separator:".").last ?? "")) && !$0.value.isEmpty}) else {throw AdminError.message("Known plaintext credential fields cannot be stored in a reusable workflow.")}
+        guard ConfigDocument.load(document.source,name:name).source==document.source,!document.edits.contains(where:{ConfigDocument.isSensitive(String($0.key.split(separator:".").last ?? ""))}) else {throw AdminError.message("Known plaintext credential fields cannot be stored in a reusable workflow.")}
         let logoPath=document.setupValue("ui.logoPath")
         guard logoPath.isEmpty || logoPath==deployedPopupLogoPath else {throw AdminError.message("Choose the custom popup icon again so it is included in the saved workflow.")}
         if logoPath==deployedPopupLogoPath {

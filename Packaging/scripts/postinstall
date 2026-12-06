@@ -37,6 +37,24 @@ if [[ ! -e "$base/config.yaml" && ! -e "$base/config.json" ]]; then
     /usr/sbin/chown root:wheel "$base/config.yaml"
     /bin/chmod 644 "$base/config.yaml"
 fi
+# 1.17 credential policy: client Macs never hold Jamf API credentials or YAML passwords.
+# Remove the legacy LAPS API secret from the System Keychain (its value is never read).
+/usr/bin/security delete-generic-password -s com.push.autoupdate -a push_jamf_laps_secret \
+    /Library/Keychains/System.keychain >/dev/null 2>&1 || true
+# Older tools wrote empty credential placeholders (for example localPassword: "").
+# PUSH now refuses any credential key, so remove only EMPTY placeholders. A key that
+# still has a value is left untouched and PUSH refuses the file until IT removes it.
+config="$base/config.yaml"
+if [[ -f "$config" && ! -L "$config" && "$(/usr/bin/stat -f %u "$config")" == 0 ]]; then
+    placeholder='^[[:space:]]+(localPassword|accountPassword|clientSecret|password|secret|token)[[:space:]]*:[[:space:]]*(""|'"''"')[[:space:]]*(#.*)?$'
+    if /usr/bin/grep -Eq "$placeholder" "$config"; then
+        migrated="$(/usr/bin/mktemp "$base/.config-migrate.XXXXXX")"
+        /usr/bin/grep -Ev "$placeholder" "$config" > "$migrated" || true
+        /usr/sbin/chown root:wheel "$migrated"
+        /bin/chmod "$(/usr/bin/stat -f %Lp "$config")" "$migrated"
+        /bin/mv -f "$migrated" "$config"
+    fi
+fi
 if [[ -e /usr/local/bin/push-cli && ! -L /usr/local/bin/push-cli ]]; then
     /bin/rm /usr/local/bin/push-cli
 fi

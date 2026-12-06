@@ -61,5 +61,9 @@ compliance:
   compliantWallpaper: ""
 
 # Opt-in existing user Keychain storage; prompts only for missing/invalid credentials.
+# Passwords, secrets and Jamf API credentials are never accepted in this file:
+# PUSH refuses to load it if one is present. See docs/CREDENTIAL-BROKER.md.
 auth:
   promptUserForInstall: false
+  # Ordered sources: userKeychain, userPrompt, brokerURL, systemKeychain. Blank keeps the default.
+  credentialSources: ""

@@ -110,7 +110,30 @@ var logPath: String {
 
 func loadConfig() throws -> CLIConfig {
     guard let path = resolvedConfigPath else { throw CLIError.configNotFound }
-    return try CLIConfig.load(from: path)
+    do {
+        let config = try CLIConfig.load(from: path)
+        reportIgnoredJamfAPIKeys(path: path)
+        return config
+    } catch let refusal as CLIConfigCredentialError {
+        // Name the keys, never the values. Every caller then fails closed.
+        reportConfigRefusalOnce(refusal.description)
+        throw refusal
+    }
+}
+
+private var reportedConfigMessages = Set<String>()
+private func reportConfigRefusalOnce(_ message: String) {
+    guard reportedConfigMessages.insert(message).inserted else { return }
+    cliError(message)
+}
+/// Legacy Jamf API client keys are ignored, never used, and reported once per run.
+private func reportIgnoredJamfAPIKeys(path: String) {
+    guard let source = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+    let ignored = CLIConfig.ignoredJamfAPIKeys(in: source)
+    guard !ignored.isEmpty else { return }
+    let message = jamfAPICredentialsRefusal + " Ignored: " + ignored.joined(separator: ", ")
+    guard reportedConfigMessages.insert(message).inserted else { return }
+    cliWarning(message)
 }
 
 /// Action paths must not turn unreadable state into an empty, apparently idle state.
@@ -239,52 +262,6 @@ func consoleUserHasSecureToken() -> Bool {
     let hasToken = output.lowercased().contains("enabled")
     cliLog("[Auth] Secure Token for \(user.name): \(hasToken ? "enabled" : "disabled")")
     return hasToken
-}
-
-/// Smart auth selection for Apple Silicon installs.
-///
-/// Returns the best available auth method for the *caller's* install path:
-///   .bootstrapToken  — Only returned when allowBootstrapToken == true AND the
-///                       Bootstrap Token is escrowed. This is correct ONLY for
-///                       installs driven via MDM (mdmclient ScheduleOSUpdate).
-///                       Direct `startosinstall` or `softwareupdate --install`
-///                       calls still need a Secure-Token admin password even
-///                       when a Bootstrap Token is escrowed — do NOT pass
-///                       allowBootstrapToken: true from those paths.
-///   .keychain        — Password stored in System Keychain
-///   .config          — Password in config.yaml (plain text fallback)
-///   .unavailable     — Leave the installation for IT; never prompt the user
-enum AuthMethod: String {
-    case bootstrapToken    = "Bootstrap Token (MDM)"
-    case laps              = "Jamf LAPS"
-    case keychain          = "System Keychain"
-    case config            = "Config file"
-    case unavailable       = "IT authorization needed (no user prompts)"
-}
-
-func selectAuthMethod(config: CLIConfig, allowBootstrapToken: Bool = false) -> AuthMethod {
-    guard isAppleSilicon() else { return .unavailable } // Intel install paths do not request credentials
-
-    // Bootstrap Token only when caller opts in (MDM-driven installs only).
-    if allowBootstrapToken && isBootstrapTokenEscrowed() {
-        return .bootstrapToken
-    }
-    // LAPS: zero-touch retrieval from Jamf at install time.
-    if config.jamf.laps.enabled
-        && !config.jamf.url.isEmpty
-        && !config.jamf.laps.clientId.isEmpty
-        && !config.jamf.laps.accountName.isEmpty
-        && (jamfLapsKeychainSecretExists() || !config.jamf.laps.clientSecret.isEmpty)
-    {
-        return .laps
-    }
-    if !config.auth.localAccount.isEmpty && keychainPasswordExists() {
-        return .keychain
-    }
-    if !config.auth.localAccount.isEmpty && !config.auth.localPassword.isEmpty {
-        return .config
-    }
-    return .unavailable
 }
 
 // MARK: - Console user (for GUI session launching)

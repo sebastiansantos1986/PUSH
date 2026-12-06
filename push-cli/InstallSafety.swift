@@ -253,9 +253,10 @@ enum SelfServiceOfferPolicy {
     static func withManagedAuthorization(_ offer:CLIConfig,installed:CLIConfig)->CLIConfig {
         var result=offer
         result.auth.localAccount=installed.auth.localAccount
-        // Existing managed Keychain/LAPS settings only; no plaintext local password
-        // fallback is exported or imported into this new offer route.
-        result.auth.localPassword=""
+        // Authorization sources and broker settings come from the installed policy;
+        // YAML never carries a password and clients never hold Jamf API credentials.
+        result.auth.credentialSources=installed.auth.credentialSources
+        result.broker=installed.broker
         result.jamf=installed.jamf
         result.auth.promptUserForInstall=true
         return result

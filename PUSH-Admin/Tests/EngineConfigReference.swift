@@ -27,6 +27,8 @@ struct CLIConfig: Codable {
     var ddm:       CLIDDMConfig       = .init()
     var jamf:      CLIJamfConfig      = .init()
     var auth:      CLIAuthConfig      = .init()
+    var broker:    CLIBrokerConfig    = .init()
+    var selfUpdate: CLISelfUpdateConfig = .init()
     var uptime:    CLIUptimeConfig    = .init()
     var debug:     CLIDebugConfig     = .init()
     var logging:   CLILoggingConfig   = .init()
@@ -89,7 +91,8 @@ struct CLIUpdateConfig: Codable {
     var prepareAtDeadlineWhenLoggedOut: Bool = true
     var forceRestartAfterInstall:    Bool   = false
     var requirePasswordOnAppleSilicon: Bool = true
-    var selfUpdateURL: String = ""   // GitHub releases API URL for self-update
+    var selfUpdateURL: String = ""   // HTTPS GitHub releases API URL for self-update; empty disables
+    var teamID: String = ""          // Developer ID Installer Team ID required for self-update; empty disables
 }
 
 struct CLIUIConfig: Codable {
@@ -221,36 +224,42 @@ struct CLIUptimeConfig: Codable {
     var skipIfOSUpdateImminentDays: Int = 3
 }
 
-struct CLIJamfLapsConfig: Codable {
-    var enabled:       Bool   = false
-    var accountName:   String = ""       // e.g. "CasperLocalAdmin"
-    var clientId:      String = ""       // LAPS-scoped API client
-    var clientSecret:  String = ""       // fallback if keychain has no secret
-}
-
+// Client Macs never hold Jamf API credentials (client IDs, secrets, API accounts
+// or LAPS access): one compromised Mac could otherwise read every Mac's LAPS
+// password. Only the Jamf URL and local jamf binary settings remain here.
 struct CLIJamfConfig: Codable {
     var url:              String = ""
     var eaName:           String = "OS Update Compliance"
     var binaryPath:       String = "/usr/local/bin/jamf"
     var reportEAAfterCheck: Bool = true
-    // OAuth (client credentials) — preferred for Jamf Pro 10.48+
-    var clientId:         String = ""
-    var clientSecret:     String = ""
-    // Legacy account credentials
-    var accountName:      String = ""
-    var accountPassword:  String = ""
-    // Computer ID override (auto-detected via serial number if empty)
-    var computerId:       String = ""
-    // LAPS (Local Administrator Password Solution) integration
-    var laps:             CLIJamfLapsConfig = .init()
 }
 
-// CLIAuthConfig — local account credentials for Apple Silicon auth
+// CLIAuthConfig — installation authorization for Apple Silicon.
+// Passwords are never read from YAML; see CLIConfig.forbiddenCredentialKeys.
 struct CLIAuthConfig: Codable {
     var promptUserForInstall:Bool = false // Opt-in existing user login-Keychain authorization
-    // Local admin account used for softwareupdate/startosinstall --user/--stdinpass
+    // Local admin account used with a password stored in the System Keychain
+    // (push-cli auth set-password); used only by the systemKeychain source.
     var localAccount:  String = ""
-    var localPassword: String = ""
+    // Ordered, comma-separated credential sources: userKeychain, userPrompt,
+    // brokerURL, systemKeychain. Empty derives the pre-1.17 behavior.
+    var credentialSources: String = ""
+}
+
+/// Optional just-in-time credential broker (for example Ordinode). The client
+/// authenticates with an MDM-provisioned identity over mTLS and pins the broker CA.
+/// Contract: docs/CREDENTIAL-BROKER.md.
+struct CLIBrokerConfig: Codable {
+    var url:               String = ""   // https://broker.example.com/v1/credentials
+    var caCertificatePath: String = ""   // root-owned PEM/DER CA that must anchor the server chain
+    var identityLabel:     String = ""   // System Keychain identity label used for the mTLS client certificate
+    var campaignID:        String = ""   // Opaque campaign identifier, [A-Za-z0-9._-]{1,64}
+    var timeoutSeconds:    Int    = 20
+}
+
+/// Self-update is off by default: MDM (or Ordinode) should deliver PUSH updates.
+struct CLISelfUpdateConfig: Codable {
+    var enabled: Bool = false
 }
 
 struct CLIDebugConfig: Codable {
@@ -307,7 +316,86 @@ extension CLIConfig {
         guard let data   = FileManager.default.contents(atPath: path),
               let source = String(data: data, encoding: .utf8)
         else { throw CLIError.configNotFound }
+        let forbidden = forbiddenCredentialKeys(in: source)
+        guard forbidden.isEmpty else { throw CLIConfigCredentialError(path: path, keys: forbidden) }
         return parse(yaml: source)
+    }
+
+    // MARK: - Credential policy
+    // Plain-text passwords, secrets and API tokens are never accepted in YAML.
+    // Loading fails closed and names the keys (never their values).
+
+    /// Exact key names that are always credential-bearing (normalized: lowercase,
+    /// without "_" or "-").
+    static let credentialKeyNames: Set<String> = [
+        "password", "passwd", "pass", "pwd", "localpassword", "adminpassword", "accountpassword",
+        "userpassword", "lapspassword", "clientsecret", "secret", "apisecret", "apikey", "apitoken",
+        "token", "accesstoken", "refreshtoken", "bearertoken", "authtoken", "bootstraptoken",
+        "privatekey", "passphrase"
+    ]
+    /// Suffixes that make any key credential-bearing. UI wording keys such as
+    /// passwordPromptMessage and policy flags such as requirePasswordOnAppleSilicon
+    /// do not end with these suffixes and remain allowed.
+    static let credentialKeySuffixes = ["password", "passwd", "secret", "token", "apikey", "privatekey", "passphrase"]
+
+    static func normalizedKey(_ key: String) -> String {
+        var k = key.trimmingCharacters(in: .whitespaces)
+        if k.count >= 2, (k.hasPrefix("\"") && k.hasSuffix("\"")) || (k.hasPrefix("'") && k.hasSuffix("'")) {
+            k = String(k.dropFirst().dropLast())
+        }
+        return k.lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "-", with: "")
+    }
+
+    static func isCredentialKey(_ key: String) -> Bool {
+        let k = normalizedKey(key)
+        guard !k.isEmpty else { return false }
+        return credentialKeyNames.contains(k) || credentialKeySuffixes.contains { k.hasSuffix($0) }
+    }
+
+    /// Every key line at any depth, as dotted paths ("auth.localPassword").
+    /// Comments, block-scalar bodies and list items are skipped.
+    static func yamlKeyPaths(_ source: String) -> [String] {
+        var paths: [String] = []
+        var stack: [(indent: Int, key: String)] = []
+        var blockIndent: Int? = nil
+        for line in source.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let indent = line.prefix(while: { $0 == " " }).count
+            if let b = blockIndent { if trimmed.isEmpty || indent > b { continue }; blockIndent = nil }
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), !trimmed.hasPrefix("- "), trimmed != "---",
+                  let colon = trimmed.firstIndex(of: ":") else { continue }
+            let key = String(trimmed[..<colon]).trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty, !key.contains(" ") || key.hasPrefix("\"") || key.hasPrefix("'") else { continue }
+            while let last = stack.last, last.indent >= indent { stack.removeLast() }
+            paths.append((stack.map(\.key) + [key]).joined(separator: "."))
+            let rest = yamlScalarText(String(trimmed[trimmed.index(after: colon)...]))
+            if rest.isEmpty { stack.append((indent, key)) }
+            else if rest.hasPrefix("|") || rest.hasPrefix(">") { blockIndent = indent }
+        }
+        return paths
+    }
+
+    /// Credential-bearing keys present in the YAML, whatever their value
+    /// (an empty value is still refused so the key cannot be filled in later).
+    static func forbiddenCredentialKeys(in source: String) -> [String] {
+        var seen = Set<String>(), result: [String] = []
+        for path in yamlKeyPaths(source) where isCredentialKey(String(path.split(separator: ".").last ?? "")) {
+            if seen.insert(path).inserted { result.append(path) }
+        }
+        return result
+    }
+
+    /// Jamf API client settings that older releases used on client Macs. They are
+    /// ignored (never used) and reported so administrators can remove them.
+    static func ignoredJamfAPIKeys(in source: String) -> [String] {
+        let jamfAPI: Set<String> = ["jamf.clientid", "jamf.accountname", "jamf.computerid"]
+        var result: [String] = []
+        for path in yamlKeyPaths(source) {
+            let lower = path.lowercased()
+            if jamfAPI.contains(lower) || lower.hasPrefix("laps.") || lower.hasPrefix("jamf.laps.") || lower.hasPrefix("jamflaps."),
+               !result.contains(path) { result.append(path) }
+        }
+        return result
     }
 
     // MARK: - YAML parser
@@ -385,6 +473,7 @@ extension CLIConfig {
             c.update.forceRestartAfterInstall     = boo(u, "forceRestartAfterInstall", false)
             c.update.requirePasswordOnAppleSilicon = boo(u, "requirePasswordOnAppleSilicon", true)
             c.update.selfUpdateURL                = str(u, "selfUpdateURL",                "")
+            c.update.teamID                       = str(u, "teamID", str(u, "team_id", ""))
         }
 
         if let u = root["ui"] as? [String: Any] {
@@ -488,26 +577,26 @@ extension CLIConfig {
             c.jamf.eaName             = str(j, "eaName",             "OS Update Compliance")
             c.jamf.binaryPath         = str(j, "binaryPath",         "/usr/local/bin/jamf")
             c.jamf.reportEAAfterCheck = boo(j, "reportEAAfterCheck", true)
-            c.jamf.clientId           = str(j, "clientId",           "")
-            c.jamf.clientSecret       = str(j, "clientSecret",       "")
-            c.jamf.accountName        = str(j, "accountName",        "")
-            c.jamf.accountPassword    = str(j, "accountPassword",    "")
-            c.jamf.computerId         = str(j, "computerId",         "")
         }
-
-        // Jamf LAPS — read from top-level `laps:` block (parser doesn't support
-        // two-level nesting under jamf:).
-        if let l = root["laps"] as? [String: Any] {
-            c.jamf.laps.enabled      = boo(l, "enabled",      false)
-            c.jamf.laps.accountName  = str(l, "accountName",  "")
-            c.jamf.laps.clientId     = str(l, "clientId",     "")
-            c.jamf.laps.clientSecret = str(l, "clientSecret", "")
-        }
+        // Jamf API client settings (jamf.clientId, jamf.accountName, laps:) are
+        // deliberately not read. See ignoredJamfAPIKeys.
 
         if let a = root["auth"] as? [String: Any] {
             c.auth.promptUserForInstall = boo(a, "promptUserForInstall", false)
             c.auth.localAccount  = str(a, "localAccount",  "")
-            c.auth.localPassword = str(a, "localPassword", "")
+            c.auth.credentialSources = str(a, "credentialSources", "")
+        }
+
+        if let b = root["broker"] as? [String: Any] {
+            c.broker.url               = str(b, "url", "")
+            c.broker.caCertificatePath = str(b, "caCertificatePath", "")
+            c.broker.identityLabel     = str(b, "identityLabel", "")
+            c.broker.campaignID        = str(b, "campaignID", "")
+            c.broker.timeoutSeconds    = int(b, "timeoutSeconds", 20)
+        }
+
+        if let s = (root["selfUpdate"] ?? root["self_update"]) as? [String: Any] {
+            c.selfUpdate.enabled = boo(s, "enabled", false)
         }
 
         if let l = root["logging"] as? [String: Any] {
@@ -635,4 +724,18 @@ extension CLIConfig {
         }
         return 24 * 3600
     }
+}
+
+/// Thrown by CLIConfig.load when YAML contains credential-bearing keys.
+/// The message lists key paths only; values are never read into the message.
+struct CLIConfigCredentialError: Error, LocalizedError, CustomStringConvertible {
+    let path: String
+    let keys: [String]
+    var description: String {
+        "Refusing to load \(path): plain-text credentials are not allowed in PUSH configuration. "
+        + "Remove these keys: \(keys.joined(separator: ", ")). "
+        + "Use user authorization (auth.promptUserForInstall / auth.credentialSources) or a credential broker; "
+        + "a managed local admin password belongs in the System Keychain (push-cli auth set-password), never in YAML."
+    }
+    var errorDescription: String? { description }
 }
