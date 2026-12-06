@@ -10,8 +10,9 @@
 
 // AuthCommand.swift — Keychain-based credential management for push-cli
 //
-// Stores auth.localPassword in the System Keychain using Security.framework.
-// Secret bytes never enter command arguments.
+// Stores an IT-managed local admin password in the System Keychain using
+// Security.framework (the systemKeychain authorization source). Secret bytes never
+// enter command arguments, YAML, logs or notifications.
 //
 // Usage:
 //   sudo push-cli auth set-password
@@ -121,8 +122,8 @@ struct AuthSetPasswordCommand {
             account = readLine(strippingNewline: true) ?? ""
         }
 
-        guard !account.isEmpty else {
-            cliError("Account name cannot be empty"); exit(1)
+        guard CredentialValidation.isSafeAccountName(account) else {
+            cliError("Enter a valid local account short name (letters, digits, '_', '.', '-')"); exit(1)
         }
 
         // Prompt for password securely via getpass
@@ -145,11 +146,10 @@ struct AuthSetPasswordCommand {
                   let yaml = try? String(contentsOfFile: cfgPath, encoding: .utf8) else {
                 cliError("Password stored, but config could not be read. Set auth.localAccount before installing."); exit(1)
             }
-            let updatedAccount = updatingYAMLString(yaml, section: ["auth"], field: "localAccount", value: account)
-            let updated = updatingYAMLString(updatedAccount, section: ["auth"], field: "localPassword", value: "")
+            let updated = updatingYAMLString(yaml, section: ["auth"], field: "localAccount", value: account)
             do {
                 try updated.write(toFile: cfgPath, atomically: true, encoding: .utf8)
-                cliSuccess("Config updated — account saved and plaintext password removed")
+                cliSuccess("Config updated — auth.localAccount saved (the password is only in the System Keychain)")
             } catch {
                 cliError("Password stored, but config migration failed. Check config permissions before installing."); exit(1)
             }
@@ -182,9 +182,6 @@ struct AuthShowCommand {
             cliInfo("Account:", account)
             cliInfo("Keychain:", keychainPasswordExists() ? "✅ Password stored" : "❌ Not found")
         }
-        if !(cfg?.auth.localPassword.isEmpty ?? true) {
-            cliWarning("Plain text password found in config.yaml — migrate: sudo push-cli auth set-password")
-        }
     }
 }
 
@@ -202,13 +199,6 @@ struct AuthClearCommand {
         if status == 0 || status == 44 { // 44 = item not found
             cliSuccess("Keychain credentials cleared")
             cliLog("[Auth] Keychain credentials removed")
-            if let cfgPath = resolvedConfigPath {
-                do {
-                    let yaml = try String(contentsOfFile: cfgPath, encoding: .utf8)
-                    let updated = updatingYAMLString(yaml, section: ["auth"], field: "localPassword", value: "")
-                    try updated.write(toFile: cfgPath, atomically: true, encoding: .utf8)
-                } catch { cliError("Keychain cleared, but plaintext config cleanup failed."); exit(1) }
-            }
         } else {
             cliError("Failed to clear keychain credentials (exit \(status))")
             exit(1)

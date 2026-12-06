@@ -217,35 +217,20 @@ struct CLIUptimeConfig: Codable {
     var skipIfOSUpdateImminentDays: Int = 3
 }
 
-struct CLIJamfLapsConfig: Codable {
-    var enabled:       Bool   = false
-    var accountName:   String = ""       // e.g. "CasperLocalAdmin"
-    var clientId:      String = ""       // LAPS-scoped API client
-    var clientSecret:  String = ""       // fallback if keychain has no secret
-}
-
+// Jamf API client credentials (client ID/secret, API accounts, LAPS) are never
+// read on client Macs; see PUSH docs/CREDENTIAL-BROKER.md.
 struct CLIJamfConfig: Codable {
     var url:              String = ""
     var eaName:           String = "OS Update Compliance"
     var binaryPath:       String = "/usr/local/bin/jamf"
     var reportEAAfterCheck: Bool = true
-    // OAuth (client credentials) — preferred for Jamf Pro 10.48+
-    var clientId:         String = ""
-    var clientSecret:     String = ""
-    // Legacy account credentials
-    var accountName:      String = ""
-    var accountPassword:  String = ""
-    // Computer ID override (auto-detected via serial number if empty)
-    var computerId:       String = ""
-    // LAPS (Local Administrator Password Solution) integration
-    var laps:             CLIJamfLapsConfig = .init()
 }
 
 // CLIAuthConfig — local account credentials for Apple Silicon auth
 struct CLIAuthConfig: Codable {
     // Local admin account used for softwareupdate/startosinstall --user/--stdinpass
     var localAccount:  String = ""
-    var localPassword: String = ""
+    // Passwords are never read from YAML.
 }
 
 struct CLIDebugConfig: Codable {
@@ -478,25 +463,10 @@ extension CLIConfig {
             c.jamf.eaName             = str(j, "eaName",             "OS Update Compliance")
             c.jamf.binaryPath         = str(j, "binaryPath",         "/usr/local/bin/jamf")
             c.jamf.reportEAAfterCheck = boo(j, "reportEAAfterCheck", true)
-            c.jamf.clientId           = str(j, "clientId",           "")
-            c.jamf.clientSecret       = str(j, "clientSecret",       "")
-            c.jamf.accountName        = str(j, "accountName",        "")
-            c.jamf.accountPassword    = str(j, "accountPassword",    "")
-            c.jamf.computerId         = str(j, "computerId",         "")
-        }
-
-        // Jamf LAPS — read from top-level `laps:` block (parser doesn't support
-        // two-level nesting under jamf:).
-        if let l = root["laps"] as? [String: Any] {
-            c.jamf.laps.enabled      = boo(l, "enabled",      false)
-            c.jamf.laps.accountName  = str(l, "accountName",  "")
-            c.jamf.laps.clientId     = str(l, "clientId",     "")
-            c.jamf.laps.clientSecret = str(l, "clientSecret", "")
         }
 
         if let a = root["auth"] as? [String: Any] {
             c.auth.localAccount  = str(a, "localAccount",  "")
-            c.auth.localPassword = str(a, "localPassword", "")
         }
 
         if let l = root["logging"] as? [String: Any] {

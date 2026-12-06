@@ -31,7 +31,7 @@ struct InstallExtrasCommand {
 
         // Find available non-system updates
         cliPrint("Checking softwareupdate for non-system updates…")
-        let (listOut, _) = shell("/usr/sbin/softwareupdate --list 2>&1")
+        let (listOut, _) = runDirect("/usr/sbin/softwareupdate", ["--list"])
         let labels = parseNonSystemLabels(output: listOut)
 
         if labels.isEmpty {
@@ -45,15 +45,15 @@ struct InstallExtrasCommand {
         // Install each — attempt twice on failure (mirrors super behavior)
         for label in labels {
             cliPrint("\nInstalling: \(label)")
-            let cmd = softwareupdateNonSystemCmd(labels: label)
-            cliLog("[Extras] Running: \(cmd)")
+            let cmd = softwareupdateNonSystemCmd(label: label)
+            cliLog("[Extras] Running: \(cmd.executable) \(cmd.arguments.joined(separator: " "))")
 
-            let (_, status) = shell(cmd)
+            let (_, status) = runDirect(cmd.executable, cmd.arguments)
             if status == 0 {
                 cliSuccess("Installed: \(label)")
             } else {
                 cliLog("[Extras] First attempt failed — retrying \(label)")
-                let (_, status2) = shell(cmd)
+                let (_, status2) = runDirect(cmd.executable, cmd.arguments)
                 if status2 == 0 {
                     cliSuccess("Installed (retry): \(label)")
                 } else {
@@ -106,10 +106,10 @@ struct InstallSafariCommand {
         }
 
         let cmd = softwareupdateSafariCmd()
-        cliLog("[Safari] Running: \(cmd)")
+        cliLog("[Safari] Running: \(cmd.executable) \(cmd.arguments.joined(separator: " "))")
         cliPrint("Installing Safari update…")
 
-        let (out, status) = shell(cmd)
+        let (out, status) = runDirect(cmd.executable, cmd.arguments)
         if status == 0 {
             cliSuccess("Safari update installed successfully.")
         } else {

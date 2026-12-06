@@ -17,6 +17,9 @@ Developer: Sebastian Santos · PUSH Client 1.16.7 / Admin 1.16.11
 
 ## Before wider production rollout
 
+- Implement and review the credential-broker transport (mTLS client identity from the System Keychain, pinned CA, no redirects) once a server implements docs/CREDENTIAL-BROKER.md.
+- Sign the client package with Developer ID Installer and notarize it; publish `SHA256SUMS.txt` with each release so the opt-in self-update can verify it.
+
 - Complete the real pilot authorization/download/preparation/restart test with the 1.16.7 nested-resource correction.
 - Finish production Developer ID signing/notarization and validate MDM approval identities.
 - Test all supported hardware/generation combinations and upgrade failure recovery.

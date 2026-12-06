@@ -27,13 +27,9 @@ MAJOR_MAX_DEFERRALS="3"
 # Teams/Slack webhook URL (leave empty to disable)
 WEBHOOK_URL=""
 
-# Jamf Pro API credentials for MDM push commands (push-cli mdm push)
-# OAuth client credentials — recommended (Jamf Pro 10.48+)
-JAMF_CLIENT_ID=""
-JAMF_CLIENT_SECRET=""
-# Legacy account — used if client credentials are empty
-JAMF_ACCOUNT_NAME=""
-JAMF_ACCOUNT_PASSWORD=""
+# Jamf Pro API credentials are never deployed to client Macs (PUSH security update):
+# one compromised Mac could otherwise read every Mac's LAPS password.
+# See docs/CREDENTIAL-BROKER.md for installation authorization.
 
 # Hard block fullscreen lockout (true/false)
 HARD_BLOCK_FULLSCREEN="false"
@@ -73,16 +69,6 @@ fi
 "$CLI" config set schedule.alertStartHour "$ALERT_START_HOUR"
 "$CLI" config set schedule.alertEndHour   "$ALERT_END_HOUR"
 "$CLI" config set schedule.skipOnVPN      false
-
-# Apply Jamf API credentials if set
-if [[ -n "$JAMF_CLIENT_ID" ]]; then
-    "$CLI" config set jamf.clientId      "$JAMF_CLIENT_ID"
-    "$CLI" config set jamf.clientSecret  "$JAMF_CLIENT_SECRET"
-fi
-if [[ -n "$JAMF_ACCOUNT_NAME" ]]; then
-    "$CLI" config set jamf.accountName     "$JAMF_ACCOUNT_NAME"
-    "$CLI" config set jamf.accountPassword "$JAMF_ACCOUNT_PASSWORD"
-fi
 
 if [[ -n "$WEBHOOK_URL" ]]; then
     "$CLI" config set auto.adminWebhookURL          "$WEBHOOK_URL"

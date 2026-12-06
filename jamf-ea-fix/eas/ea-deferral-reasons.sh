@@ -21,8 +21,14 @@ REASONS=$(/usr/bin/python3 -c "
 import json
 try:
     d = json.load(open('$STATE_FILE'))
-    reasons = d.get('deferralReasons', [])
-    print(', '.join(reasons) if reasons else 'None')
+    import re, unicodedata
+    def clean(text):
+        # One line, no control/format characters, no markup that could end <result>.
+        text = ''.join(' ' if unicodedata.category(c)[0] in 'CZ' else c for c in str(text))
+        text = re.sub(r'[<>&]', ' ', text)
+        return ' '.join(text.split())[:200]
+    reasons = [r for r in (clean(x) for x in d.get('deferralReasons', [])) if r]
+    print(', '.join(reasons)[:1000] if reasons else 'None')
 except Exception:
     print('None')
 " 2>/dev/null)

@@ -133,10 +133,12 @@ let configGroups: [ConfigGroup] = [
         .init("toast.installButtonLabel","Install button",.text,"Install Now"), .init("toast.deferButtonLabel","Defer button",.text,"Later")]),
     .init(id:"management", title:"Management & authorization", subtitle:"Choose managed authorization or opt-in local user authorization at installation.", icon:"key.horizontal", fields:[
         .init("auth.promptUserForInstall","Use saved user Keychain credentials; ask when needed",.boolean,"false"),
-        .init("auth.localAccount","Managed local admin account"), .init("jamf.url","Jamf Pro URL"),
-        .init("jamf.clientId","Jamf API client ID"), .init("jamf.reportEAAfterCheck","Report compliance to Jamf",.boolean,"false"),
+        .init("auth.credentialSources","Authorization sources · blank uses userKeychain, userPrompt",.text,"","Ordered, comma-separated: userKeychain, userPrompt, brokerURL, systemKeychain. systemKeychain is used only when listed; avoid a password shared across Macs. Client Macs never hold Jamf API or LAPS credentials."),
+        .init("auth.localAccount","Managed local admin account · System Keychain source only"), .init("jamf.url","Jamf Pro URL"),
+        .init("jamf.reportEAAfterCheck","Report compliance to Jamf",.boolean,"false"),
         .init("jamf.eaName","Extension attribute",.text,"OS Update Compliance"),
-        .init("laps.enabled","Use Jamf LAPS",.boolean,"false"), .init("laps.accountName","LAPS managed account"), .init("laps.clientId","LAPS API client ID")]),
+        .init("broker.url","Credential broker URL · HTTPS, mTLS"), .init("broker.caCertificatePath","Pinned broker CA certificate path"),
+        .init("broker.identityLabel","mTLS client identity label"), .init("broker.campaignID","Broker campaign ID")]),
     .init(id:"testing", title:"Testing & logs", subtitle:"New drafts start in dry-run mode. Exporting never enables a daemon.", icon:"ladybug", fields:[
         .init("debug.dryRun","Dry-run mode",.boolean,"true"),
         .init("debug.testToastIntervalMinutes","Test toast interval · 0 uses policy",.number(0...1440),"0"),
@@ -162,26 +164,36 @@ struct ConfigDocument: Codable {
     var logoImageName: String? = nil
     var omittedCredentials = 0
     var formatIssues: [String] = []
-    static let sensitive: Set<String> = ["localPassword","accountPassword","clientSecret","accessToken","refreshToken"]
+    /// Same rule as the client engine: such keys make the client refuse its YAML.
+    static func isSensitive(_ key: String) -> Bool { DashboardConfig.isCredentialKey(key) }
+    /// Jamf API client settings are never deployed to client Macs.
+    static func isLegacyJamfAPIKey(section: String, key: String) -> Bool {
+        section == "laps" || section == "jamfLAPS" || (section == "jamf" && ["clientId","accountName","computerId","laps"].contains(key))
+    }
     static func load(_ text: String, name: String) -> ConfigDocument {
         var document = ConfigDocument(); document.sourceName = name
-        var clean: [String] = [], blockIndent: Int?
+        var clean: [String] = [], blockIndent: Int?, section = ""
         for line in text.components(separatedBy:"\n") {
             let t = line.trimmingCharacters(in:.whitespaces)
             let indent = line.prefix { $0 == " " }.count
             if let b = blockIndent, t.isEmpty || indent > b { continue }
             blockIndent = nil
-            if t.hasPrefix("#"), sensitive.contains(where: { t.contains($0 + ":") }) {
-                clean.append("# Credential-bearing comment omitted by PUSH Admin.")
+            if t.hasPrefix("#") {
+                let commented = String(t.dropFirst().trimmingCharacters(in:.whitespaces).prefix { $0 != ":" })
+                if t.contains(":"), isSensitive(commented) { clean.append("# Credential-bearing comment omitted by PUSH Admin."); continue }
+                clean.append(line); continue
+            }
+            let key = String(t.prefix { $0 != ":" }).trimmingCharacters(in:.whitespaces)
+            if indent == 0, !t.isEmpty { section = key }
+            if !t.isEmpty, let colon = line.firstIndex(of:":"), isSensitive(key) || isLegacyJamfAPIKey(section:section, key:indent == 0 ? "" : key) {
+                let value = DashboardConfig.yamlScalarText(String(line[line.index(after:colon)...]))
+                if isSensitive(key), !["", "\"\"", "''"].contains(value) { document.omittedCredentials += 1 }
+                // Drop the key entirely: the client refuses YAML that names a credential
+                // key, even with an empty value, and never uses Jamf API settings.
+                blockIndent = indent
                 continue
             }
-            let key = String(t.prefix { $0 != ":" })
-            if sensitive.contains(key), let colon = line.firstIndex(of:":") {
-                let value = String(line[line.index(after:colon)...]).trimmingCharacters(in:.whitespaces)
-                if !["", "\"\"", "''"].contains(value) { document.omittedCredentials += 1 }
-                clean.append(String(line[..<line.index(after:colon)]) + " \"\"")
-                blockIndent = indent
-            } else { clean.append(line) }
+            clean.append(line)
         }
         var seenSections = Set<String>()
         var scalarBlock: Int?
@@ -303,7 +315,17 @@ struct ConfigDocument: Codable {
         if let path = value("ui.logoPath"), !path.isEmpty, !path.hasPrefix("/") { errors.append("The deployed logo path must be an absolute path on managed Macs.") }
         let color = value("ui.accentColorHex") ?? "#0A84FF"
         if color.range(of:"^#[0-9a-fA-F]{6}$",options:.regularExpression) == nil { errors.append("Accent color must be a six-digit hex color, such as #0A84FF.") }
-        for id in ["jamf.url","ui.helpURL","preflight.diskSpaceLearnMoreURL"] {
+        let sourceTokens = (value("auth.credentialSources") ?? "").split(separator:",").map { $0.trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+        if !sourceTokens.allSatisfy({ ["userKeychain","userPrompt","brokerURL","systemKeychain"].contains($0) }) || Set(sourceTokens).count != sourceTokens.count {
+            errors.append("Authorization sources: use userKeychain, userPrompt, brokerURL or systemKeychain, each at most once.")
+        }
+        if sourceTokens.contains("brokerURL") {
+            if (value("broker.url") ?? "").isEmpty { errors.append("Credential broker: enter its HTTPS URL.") }
+            if !(value("broker.caCertificatePath") ?? "").hasPrefix("/") { errors.append("Credential broker: enter the absolute path of the pinned CA certificate.") }
+            if (value("broker.identityLabel") ?? "").isEmpty { errors.append("Credential broker: enter the mTLS client identity label.") }
+            if (value("broker.campaignID") ?? "").range(of:"^[A-Za-z0-9._-]{1,64}$",options:.regularExpression) == nil { errors.append("Credential broker: campaign ID must be 1–64 of A–Z, a–z, 0–9, '.', '_' or '-'.") }
+        }
+        for id in ["jamf.url","ui.helpURL","preflight.diskSpaceLearnMoreURL","broker.url"] {
             if let v = value(id), !v.isEmpty, URL(string:v)?.scheme != "https" { errors.append("\(id): use an HTTPS address.") }
         }
         if value("compliance.wallpaperEnabled") == "true" && value("auto.enabled") != "true" {errors.append("Enable automatic macOS checks before using compliance wallpaper.")}

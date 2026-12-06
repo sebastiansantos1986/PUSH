@@ -110,7 +110,30 @@ var logPath: String {
 
 func loadConfig() throws -> CLIConfig {
     guard let path = resolvedConfigPath else { throw CLIError.configNotFound }
-    return try CLIConfig.load(from: path)
+    do {
+        let config = try CLIConfig.load(from: path)
+        reportIgnoredJamfAPIKeys(path: path)
+        return config
+    } catch let refusal as CLIConfigCredentialError {
+        // Name the keys, never the values. Every caller then fails closed.
+        reportConfigRefusalOnce(refusal.description)
+        throw refusal
+    }
+}
+
+private var reportedConfigMessages = Set<String>()
+private func reportConfigRefusalOnce(_ message: String) {
+    guard reportedConfigMessages.insert(message).inserted else { return }
+    cliError(message)
+}
+/// Legacy Jamf API client keys are ignored, never used, and reported once per run.
+private func reportIgnoredJamfAPIKeys(path: String) {
+    guard let source = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+    let ignored = CLIConfig.ignoredJamfAPIKeys(in: source)
+    guard !ignored.isEmpty else { return }
+    let message = jamfAPICredentialsRefusal + " Ignored: " + ignored.joined(separator: ", ")
+    guard reportedConfigMessages.insert(message).inserted else { return }
+    cliWarning(message)
 }
 
 /// Action paths must not turn unreadable state into an empty, apparently idle state.
@@ -235,66 +258,23 @@ func isBootstrapTokenEscrowed() -> Bool {
 /// Required for softwareupdate --stdinpass on Apple Silicon.
 func consoleUserHasSecureToken() -> Bool {
     guard let user = consoleUser() else { return false }
-    let (output, _) = shell("sysadminctl -secureTokenStatus \"\(user.name)\" 2>&1")
+    let (output, _) = runDirect("/usr/sbin/sysadminctl", ["-secureTokenStatus", user.name])
     let hasToken = output.lowercased().contains("enabled")
     cliLog("[Auth] Secure Token for \(user.name): \(hasToken ? "enabled" : "disabled")")
     return hasToken
 }
 
-/// Smart auth selection for Apple Silicon installs.
-///
-/// Returns the best available auth method for the *caller's* install path:
-///   .bootstrapToken  — Only returned when allowBootstrapToken == true AND the
-///                       Bootstrap Token is escrowed. This is correct ONLY for
-///                       installs driven via MDM (mdmclient ScheduleOSUpdate).
-///                       Direct `startosinstall` or `softwareupdate --install`
-///                       calls still need a Secure-Token admin password even
-///                       when a Bootstrap Token is escrowed — do NOT pass
-///                       allowBootstrapToken: true from those paths.
-///   .keychain        — Password stored in System Keychain
-///   .config          — Password in config.yaml (plain text fallback)
-///   .unavailable     — Leave the installation for IT; never prompt the user
-enum AuthMethod: String {
-    case bootstrapToken    = "Bootstrap Token (MDM)"
-    case laps              = "Jamf LAPS"
-    case keychain          = "System Keychain"
-    case config            = "Config file"
-    case unavailable       = "IT authorization needed (no user prompts)"
-}
-
-func selectAuthMethod(config: CLIConfig, allowBootstrapToken: Bool = false) -> AuthMethod {
-    guard isAppleSilicon() else { return .unavailable } // Intel install paths do not request credentials
-
-    // Bootstrap Token only when caller opts in (MDM-driven installs only).
-    if allowBootstrapToken && isBootstrapTokenEscrowed() {
-        return .bootstrapToken
-    }
-    // LAPS: zero-touch retrieval from Jamf at install time.
-    if config.jamf.laps.enabled
-        && !config.jamf.url.isEmpty
-        && !config.jamf.laps.clientId.isEmpty
-        && !config.jamf.laps.accountName.isEmpty
-        && (jamfLapsKeychainSecretExists() || !config.jamf.laps.clientSecret.isEmpty)
-    {
-        return .laps
-    }
-    if !config.auth.localAccount.isEmpty && keychainPasswordExists() {
-        return .keychain
-    }
-    if !config.auth.localAccount.isEmpty && !config.auth.localPassword.isEmpty {
-        return .config
-    }
-    return .unavailable
-}
-
 // MARK: - Console user (for GUI session launching)
 
+/// The desktop user, from the owner of /dev/console (no shell). Names that are
+/// not plain macOS short names are refused so they can never reach a command.
 func consoleUser() -> (name: String, uid: Int)? {
-    let (name, _) = shell("stat -f '%Su' /dev/console")
-    guard !name.isEmpty, name != "root", name != "loginwindow" else { return nil }
-    let (uidStr, _) = shell("id -u \"\(name)\"")
-    guard let uid = Int(uidStr) else { return nil }
-    return (name, uid)
+    var info = stat()
+    guard stat("/dev/console", &info) == 0, info.st_uid != 0,
+          let entry = getpwuid(info.st_uid), let raw = entry.pointee.pw_name else { return nil }
+    let name = String(cString: raw)
+    guard name != "root", name != "loginwindow", CredentialValidation.isSafeAccountName(name) else { return nil }
+    return (name, Int(info.st_uid))
 }
 
 /// Launch push-ui non-blocking in the console user's GUI session (for toasts/installing).
@@ -307,30 +287,25 @@ func launchUIAsUser(_ cmd: String) {
     NotificationHistory.record(state:NotificationHistoryPolicy.state(in:cmd),outcome:"requested",reason:"Nonblocking UI launch requested; window appearance is unconfirmed",uid:user.uid)
     cliLog("[UI] Launching as \(user.name) (uid \(user.uid)): \(cmd)")
 
-    // Use open(1) to launch the app in the user's GUI session — this is the most
-    // reliable way to surface a window from a root LaunchDaemon on modern macOS.
-    // We write the arguments to a temp file and pass them via --args.
+    // open(1) attaches the app to the user's GUI session. The command string is
+    // PUSH's own quoted UI command; it is split into arguments without a shell
+    // and refused if it contains anything a shell would expand.
     let uiBinary = resolveUIBinary()
-    let appBundle = uiBinary
-        .components(separatedBy: "/Contents/MacOS/").first ?? ""
-
-    // Extract --state and other args from cmd string for open --args
-    var openArgs = ""
-    if let range = cmd.range(of: uiBinary + "\" ") {
-        openArgs = String(cmd[range.upperBound...])
-    } else if let range = cmd.range(of: "push-ui\" ") {
-        openArgs = String(cmd[range.upperBound...])
+    guard let words = ShellWords.split(cmd), words.first == uiBinary else {
+        cliLog("[UI] Refused an unrecognized or unsafe UI launch command")
+        return
     }
-
-    if !appBundle.isEmpty && appBundle.hasSuffix(".app") {
-        // Launch via open -a so macOS properly connects it to the user's session
-        let openCmd = "launchctl asuser \(user.uid) /usr/bin/sudo -n -u "+shellArgument(user.name)+" -- /usr/bin/open -n "+shellArgument(appBundle)+" --args \(openArgs) > /dev/null 2>&1 &"
-        cliLog("[UI] open command: \(openCmd)")
-        shell(openCmd)
-    } else {
-        // Fallback to direct launch
-        shell("launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \(cmd) > /dev/null 2>&1 &")
-    }
+    let appBundle = uiBinary.components(separatedBy: "/Contents/MacOS/").first ?? ""
+    var arguments = ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--"]
+    if appBundle.hasSuffix(".app") { arguments += ["/usr/bin/open", "-n", appBundle, "--args"] + words.dropFirst() }
+    else { arguments += words }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+    process.arguments = arguments
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { cliLog("[UI] Could not start GUI session process (error code \((error as NSError).code))") }
 }
 
 /// Launch push-ui BLOCKING in the console user's GUI session.
@@ -356,8 +331,9 @@ func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> 
     if getuid()==0 {do{try fm.setAttributes([.ownerAccountID:NSNumber(value:user.uid)],ofItemAtPath:log.path)}catch{return audit.finish(99)}}
     let process = Process()
     process.executableURL = URL(fileURLWithPath:"/bin/launchctl")
-    guard let command=PopupLaunchProtocol.openCommand(command:cmd,binary:resolveUIBinary(),ready:ready.path,result:resultFile.path,output:log.path) else {cliLog("[UI] Refused an unrecognized popup launch command");return audit.finish(99)}
-    process.arguments = ["asuser",String(user.uid),"/usr/bin/sudo","-n","-u",user.name,"--","/bin/zsh","-c",command]
+    guard let openArguments=PopupLaunchProtocol.openArguments(command:cmd,binary:resolveUIBinary(),ready:ready.path,result:resultFile.path,output:log.path) else {cliLog("[UI] Refused an unrecognized or unsafe popup launch command");return audit.finish(99)}
+    // No shell: launchctl → sudo → open with an argument vector.
+    process.arguments = ["asuser",String(user.uid),"/usr/bin/sudo","-n","-u",user.name,"--","/usr/bin/open"]+openArguments
     process.standardOutput = output; process.standardError = output
     process.standardInput = FileHandle.nullDevice
     do { try process.run() } catch { cliLog("[UI] Could not start GUI session process: \(error.localizedDescription)"); return audit.finish(99) }
@@ -395,8 +371,10 @@ func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> 
             cliLog("[UI] Window reported visible in the console session")
         }
         var receipt:Int32?
-        if let properties=try? resultFile.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),properties.isRegularFile==true,properties.isSymbolicLink != true,(properties.fileSize ?? Int.max)<=4096,
-           let bytes=try? Data(contentsOf:resultFile) {receipt=PopupResultReceipt.decode(bytes,session:session.lastPathComponent)}
+        // The session folder is owned by the desktop user, who can swap the receipt
+        // for a symlink, FIFO or device at any time: read it only through the
+        // opened descriptor (see OwnedFileRead), never by path.
+        if let bytes=OwnedFileRead.read(resultFile.path,ownerUID:UInt32(user.uid),maxBytes:4096) {receipt=PopupResultReceipt.decode(bytes,session:session.lastPathComponent)}
         let launcherExited = !process.isRunning
         if launcherExited && !recordedLauncherExit {recordedLauncherExit=true;cliLog("[UI] Launcher exited with status \(process.terminationStatus); waiting for the popup receipt independently")}
         let launcherFailed=launcherExited && (process.terminationReason != .exit || process.terminationStatus != 0)
@@ -422,9 +400,11 @@ func resolveUIBinary() -> String {
     if let found = standard.first(where: { FileManager.default.fileExists(atPath: $0) }) {
         return found
     }
-    // Dev fallback — DerivedData
-    let home = realUserHome
-    let (derived, _) = shell("find \(home)/Library/Developer/Xcode/DerivedData -path '*/push-ui.app/Contents/MacOS/push-ui' -type f 2>/dev/null | grep -v 'Index.noindex' | grep -v '.dSYM' | head -1")
-    if !derived.isEmpty { return derived }
+    // Developer fallback (DerivedData) only for a non-root developer run: a root
+    // worker must never pick up a user-writable UI binary. No shell is used.
+    if getuid() != 0 {
+        let (found, _) = runDirect("/usr/bin/find", [realUserHome + "/Library/Developer/Xcode/DerivedData", "-path", "*/push-ui.app/Contents/MacOS/push-ui", "-type", "f"], discardStderr: true)
+        if let derived = found.components(separatedBy: "\n").first(where: { !$0.isEmpty && !$0.contains("Index.noindex") && !$0.contains(".dSYM") }) { return derived }
+    }
     return "\(managedBase)/push-ui.app/Contents/MacOS/push-ui"
 }

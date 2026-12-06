@@ -48,6 +48,8 @@ A same-generation update uses Apple Software Update when an eligible matching up
 
 Saved valid login Keychain credentials can be reused. With user authorization enabled, missing or invalid credentials prompt the logged-in user. The password is handed to the installer privately through stdin. Cancelled or failed authorization stops the request. Managed authorization remains available for workflows that require it.
 
+Client Macs never hold Jamf API or LAPS credentials, and PUSH refuses to load a configuration that contains a password, secret or token key. Authorization sources (`userKeychain`, `userPrompt`, `brokerURL`, `systemKeychain`) and the server contract for a just-in-time credential broker are described in [Installation authorization and the credential broker](docs/CREDENTIAL-BROKER.md).
+
 See [Self Service setup and authorization](docs/SELF-SERVICE.md) for scope, permissions and troubleshooting.
 
 ## Required-update reminders
@@ -65,6 +67,16 @@ This is a **pilot/test release**. Local packages use ad-hoc code signing and uns
 The installer validator checks the requested OS version, protected paths, Apple code signatures and installer image integrity. Apple InstallAssistant components with the exact custom resource-rule error have a narrowly gated code-signature validation path; unsigned code, a non-Apple signer, modified executable hashes and other signature errors remain rejected. `startosinstall` retains strict validation. The validator does not change Gatekeeper settings or re-sign Apple installers.
 
 The latest nested-resource fix was verified with automated success/failure regression cases. **The complete upgrade/restart journey with this fix still needs validation on the test Mac.** Publishing a policy and passing unit tests do not prove upgrade completion. See [verification details](docs/VERIFICATION-1.16.7.md).
+
+## Security changes before the pilot
+
+This branch tightens the client before any pilot. Read this before upgrading an existing install:
+
+- **Jamf API and LAPS credentials are no longer used on client Macs.** `jamf.clientId`, `jamf.accountName`, `jamf.computerId` and `laps:` are ignored and reported. `push-cli mdm push`/`mdm download` and `jamf set-laps-secret`/`test-laps` refuse to run. Rotate any Jamf API client secret that was deployed to Macs. See [credential broker](docs/CREDENTIAL-BROKER.md).
+- **PUSH refuses to load a configuration that contains a password, secret or token key**, even with an empty value. The error lists the keys. The client postinstall restricts affected files to root, removes credential keys and values from the live config, Self Service profiles and `PUSH-backups`/`config-backups`, logs only the key paths, and deletes the legacy LAPS secret from the System Keychain. Rotate every credential that was stored on Macs.
+- **Self-update is off by default** and needs `selfUpdate.enabled: true`, `update.teamID` and a notarized Developer ID Installer package with `SHA256SUMS.txt`. See [self-update](docs/SELF-UPDATE.md).
+- **Blank `auth.credentialSources` now means `userKeychain,userPrompt`** (the logged-in user authorizes). Macs that relied on the System Keychain admin password must list `systemKeychain` explicitly.
+- Commands no longer pass user names or paths through a shell. Volume ownership is read from the APFS `VolumeOwner` flag.
 
 ## Build and contribute
 

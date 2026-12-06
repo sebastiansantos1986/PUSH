@@ -321,9 +321,16 @@ struct AutoCheckCommand {
                     Thread.sleep(forTimeInterval: 1.0)
                     // Launch directly (not via open -a) so --forced flag is always received
                     if let user = consoleUser() {
-                        let launchCmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state hardBlock --config \"\(cfgPath)\" --deferrals \(state.deferralCount) --forced > /dev/null 2>&1 &"
-                        shell(launchCmd)
-                        cliLog("[AutoCheck] Forced hardBlock launched directly (uid \(user.uid))")
+                        // Argument vector, no shell: user name and paths are never parsed.
+                        let launcher = Process()
+                        launcher.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+                        launcher.arguments = ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--",
+                                              uiPath, "--state", "hardBlock", "--config", cfgPath, "--deferrals", String(state.deferralCount), "--forced"]
+                        launcher.standardInput = FileHandle.nullDevice
+                        launcher.standardOutput = FileHandle.nullDevice
+                        launcher.standardError = FileHandle.nullDevice
+                        if (try? launcher.run()) != nil { cliLog("[AutoCheck] Forced hardBlock launched directly (uid \(user.uid))") }
+                        else { cliLog("[AutoCheck] Forced hardBlock launch failed") }
                     }
                     Thread.sleep(forTimeInterval: 2.0)
                 }
@@ -457,12 +464,12 @@ struct AutoCheckCommand {
 
             // Capture deferral reason if user provided one
             let reasonFile = "/tmp/push-deferral-reason"
-            if let reason = try? String(contentsOfFile: reasonFile, encoding: .utf8),
-               !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                state.deferralReasons.append(reason.trimmingCharacters(in: .whitespacesAndNewlines))
-                try? FileManager.default.removeItem(atPath: reasonFile)
+            if let reason = readConsoleUserSidecar(reasonFile).map({ TextSafety.singleLine($0) }),
+               !reason.isEmpty {
+                state.deferralReasons.append(reason)
                 cliLog("[AutoCheck] Deferral reason: \(reason)")
             }
+            try? FileManager.default.removeItem(atPath: reasonFile)
 
             cliLog("[AutoCheck] Deferred — count \(state.deferralCount)/\(config.update.maxDeferrals)")
             cliPrint("Deferral recorded (\(state.deferralCount)/\(config.update.maxDeferrals)). Next nudge in \(formatInterval(Int(config.nudgeIntervalSeconds)))")
@@ -476,8 +483,7 @@ struct AutoCheckCommand {
             // User picked a specific date/time — no deferral cost.
             // push-ui wrote the chosen ISO date to /tmp/push-scheduled-until.
             let scheduledFile = "/tmp/push-scheduled-until"
-            if let iso = try? String(contentsOfFile: scheduledFile, encoding: .utf8)
-                                .trimmingCharacters(in: .whitespacesAndNewlines),
+            if let iso = readConsoleUserSidecar(scheduledFile)?.trimmingCharacters(in: .whitespacesAndNewlines),
                let scheduledDate = ISO8601DateFormatter().date(from: iso) {
                 // Cap to deadline as a safety net (UI also caps, this is defense-in-depth)
                 let cappedDate: Date
@@ -622,7 +628,8 @@ struct AutoCheckCommand {
     }
 
     private func sendWebhook(config: CLIConfig, update: DetectedUpdate, deadline: String) {
-        guard let url = URL(string: config.auto.adminWebhookURL) else { return }
+        // The webhook URL is a secret (it authorizes posting): never logged; HTTPS only.
+        guard let url = URL(string: config.auto.adminWebhookURL), url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return }
         let type = update.isMajor ? "Major Upgrade" : "Minor Update"
         let body = try? JSONSerialization.data(withJSONObject: [
             "text": "🔔 *PUSH Auto-Detection*\n*Host:* \(ProcessInfo.processInfo.hostName)\n*Update:* \(update.name) \(update.version) (\(type))\n*Deadline:* \(deadline)"
@@ -761,16 +768,15 @@ extension AutoCheckCommand {
     /// retry. We never block the rest of auto-check on this — bad failure
     /// mode would be "non-system update fails → user never sees nudges."
     private func installNonSystemUpdatesQuietly() {
-        let (listOut, _) = shell("/usr/sbin/softwareupdate --list 2>&1 | head -200")
+        let (listFull, _) = runDirect("/usr/sbin/softwareupdate", ["--list"])
+        let listOut = listFull.components(separatedBy: "\n").prefix(200).joined(separator: "\n")
         let labels = parseNonSystemLabels(listOut)
         guard !labels.isEmpty else { return }
 
         cliLog("[AutoCheck] Non-system updates available: \(labels.count) — installing silently")
         for label in labels {
-            // Re-quote single quotes for shell safety
-            let safe = label.replacingOccurrences(of: "'", with: "'\\''")
-            let cmd  = "/usr/sbin/softwareupdate --install '\(safe)' --no-scan --agree-to-license 2>&1"
-            let (out, status) = shell(cmd)
+            // Argument vector: the label is never parsed by a shell.
+            let (out, status) = runDirect("/usr/sbin/softwareupdate", ["--install", label, "--no-scan", "--agree-to-license"])
             if status == 0 {
                 cliLog("[AutoCheck] Installed non-system update: \(label)")
             } else {
@@ -878,4 +884,14 @@ func compatibleMistUpdates(binary: String, current: String) throws -> [AutoCheck
         throw DiscoveryError(message: "Invalid or oversized catalog export.")
     }
     return try parseMistUpdates(Data(contentsOf: export), current: current)
+}
+
+/// push-ui (running as the desktop user) leaves the deferral reason and chosen
+/// reminder time in fixed /tmp files. Root reads them only if the file is a
+/// regular file owned by the current console user, opened without following
+/// links and at most 4 KiB. A symlink planted by another account can no longer
+/// make root copy an arbitrary file into state, logs or Jamf inventory.
+func readConsoleUserSidecar(_ path: String) -> String? {
+    guard let user = consoleUser(), let data = OwnedFileRead.read(path, ownerUID: UInt32(user.uid), maxBytes: 4096) else { return nil }
+    return String(data: data, encoding: .utf8)
 }

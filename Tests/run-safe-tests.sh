@@ -10,5 +10,6 @@ for source in push-cli/*.swift; do
     [[ "$source" == push-cli/main.swift ]] || sources+=("$source")
 done
 xcrun swiftc -swift-version 5 -module-cache-path "$test_dir/modules" \
-    Shared/PopupExperiencePolicy.swift Shared/AppleHardwarePolicy.swift Shared/AppleHardwareReader.swift Shared/MajorUpgradeDemoPolicy.swift Shared/SecureSupport.swift Shared/VisualPolicy.swift Shared/RecoveryPolicy.swift Shared/UserRequestChannel.swift "${sources[@]}" Tests/main.swift -o "$test_dir/tests"
+    Shared/PopupExperiencePolicy.swift Shared/AppleHardwarePolicy.swift Shared/AppleHardwareReader.swift Shared/MajorUpgradeDemoPolicy.swift Shared/SecureSupport.swift Shared/VisualPolicy.swift Shared/RecoveryPolicy.swift Shared/UserRequestChannel.swift "${sources[@]}" Tests/SecurityChecks.swift Tests/main.swift -o "$test_dir/tests"
 "$test_dir/tests"
+bash Tests/postinstall-scrub-test.sh

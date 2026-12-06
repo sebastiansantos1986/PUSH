@@ -49,8 +49,10 @@ struct PopupCommand {
         let cfgPath       = resolvedConfigPath ?? ""
         let deferralCount = loadState().deferralCount
 
-        var cmd = "\"\(uiPath)\" --state \"\(state)\""
-        if !cfgPath.isEmpty { cmd += " --config \"\(cfgPath)\"" }
+        // Every value is quoted with shellArgument; the launcher splits this
+        // string into arguments without a shell (ShellWords) and refuses anything else.
+        var cmd = shellArgument(uiPath) + " --state " + shellArgument(state)
+        if !cfgPath.isEmpty { cmd += " --config " + shellArgument(cfgPath) }
         cmd += " --deferrals \(deferralCount) --manual-test"
         if let style = argValue("--background-style", in:args) {
             guard ["solid","frosted"].contains(style) else { cliError("Background style must be solid or frosted"); return }
@@ -67,15 +69,15 @@ struct PopupCommand {
         }
         // State-specific options
         if state == "downloading" {
-            if let p = argValue("--download-progress", in: args) { cmd += " --download-progress \(p)" }
-            if let s = argValue("--download-subtitle", in: args) { cmd += " --download-subtitle \"\(s)\"" }
+            if let p = argValue("--download-progress", in: args) { cmd += " --download-progress " + shellArgument(p) }
+            if let s = argValue("--download-subtitle", in: args) { cmd += " --download-subtitle " + shellArgument(s) }
         }
         if state == "preflightDisk" {
-            if let a = argValue("--disk-available", in: args) { cmd += " --disk-available \(a)" }
-            if let r = argValue("--disk-required",  in: args) { cmd += " --disk-required \(r)" }
+            if let a = argValue("--disk-available", in: args) { cmd += " --disk-available " + shellArgument(a) }
+            if let r = argValue("--disk-required",  in: args) { cmd += " --disk-required " + shellArgument(r) }
         }
         if state == "error" {
-            if let e = argValue("--error", in: args) { cmd += " --error \"\(e)\"" }
+            if let e = argValue("--error", in: args) { cmd += " --error " + shellArgument(e) }
         }
 
         shell("pkill -x push-ui 2>/dev/null || true")
@@ -86,7 +88,7 @@ struct PopupCommand {
         let exitCode = runUIBlocking(cmd)
         let message = popupResultMessage(state: state, exitCode: exitCode)
         if exitCode == 3, state != "toast",
-           let date = try? String(contentsOfFile:"/tmp/push-scheduled-until",encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines), !date.isEmpty {
+           let date = readConsoleUserSidecar("/tmp/push-scheduled-until")?.trimmingCharacters(in:.whitespacesAndNewlines), !date.isEmpty {
             cliSuccess("User scheduled a reminder for \(date)")
         } else if exitCode == 0 { cliSuccess(message) }
         else if exitCode == 5 && state != "toast" { cliError(message) }

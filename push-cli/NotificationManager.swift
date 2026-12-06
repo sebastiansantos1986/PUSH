@@ -28,7 +28,8 @@ struct NotificationManager {
 
         let status   = compliant ? "Compliant" : "Non-Compliant"
         let eaValue  = "\(status) | Current: \(current) | Target: \(target) | Deferrals: \(deferrals)/\(config.update.maxDeferrals)"
-        let (_, rc)  = shell("\"\(config.jamf.binaryPath)\" recon 2>/dev/null")
+        guard trustedEntraBinary(config.jamf.binaryPath) else { cliLog("[Jamf] EA report skipped: jamf.binaryPath is not a root-protected jamf binary"); return }
+        let (_, rc)  = runDirect(config.jamf.binaryPath, ["recon"], discardStderr: true)
 
         if rc == 0 {
             cliLog("[Jamf] EA reported: \(eaValue)")
@@ -108,6 +109,11 @@ struct NotificationManager {
             cliLog("[Webhook] No URL configured — skipping notification")
             return
         }
+        // Host names, versions and deferral reasons leave the Mac: HTTPS only.
+        guard url.scheme?.lowercased() == "https", url.host?.isEmpty == false else {
+            cliLog("[Webhook] Refused a non-HTTPS webhook URL — skipping notification")
+            return
+        }
 
         let isTeams = config.auto.adminWebhookURL.contains("webhook.office.com") ||
                       config.auto.adminWebhookURL.contains("office365.com") ||
@@ -154,7 +160,8 @@ struct NotificationManager {
         let sema = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: req) { data, resp, err in
             if let err {
-                cliLog("[Webhook] Send failed: \(err.localizedDescription)")
+                // Error text can embed the request URL, which is a secret: log the code only.
+                cliLog("[Webhook] Send failed (error code \((err as NSError).code))")
             } else if let http = resp as? HTTPURLResponse {
                 let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 if http.statusCode == 200 || http.statusCode == 202 {

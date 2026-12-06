@@ -48,7 +48,7 @@ struct ReportCommand {
                 ISO8601DateFormatter().string(from: $0) } ?? "",
             "installStarted":    state.installStarted,
             "installCompleted":  state.installCompleted,
-            "deferralReasons":   state.deferralReasons,
+            "deferralReasons":   state.deferralReasons.map { TextSafety.singleLine($0) },
             "lastSeenVersion":   state.lastSeenVersion,
             "reportGeneratedAt": ISO8601DateFormatter().string(from: Date()),
         ]
@@ -88,7 +88,7 @@ struct ReportCommand {
             cliInfo("Grace period:", "Active until \(ISO8601DateFormatter().string(from: until))")
         }
         if !state.deferralReasons.isEmpty {
-            cliInfo("Deferral reasons:", state.deferralReasons.joined(separator: ", "))
+            cliInfo("Deferral reasons:", state.deferralReasons.map { TextSafety.singleLine($0) }.joined(separator: ", "))
         }
         cliInfo("Install started:",   state.installStarted   ? "Yes" : "No")
         cliInfo("Install completed:", state.installCompleted ? "Yes" : "No")

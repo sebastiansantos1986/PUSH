@@ -20,22 +20,32 @@
 import Foundation
 import Darwin
 
-/// Carries both the admin account name and its password through the install path.
-/// For LAPS we use the managed admin account (e.g. CasperLocalAdmin); for keychain
-/// or config-file auth we use the console user (pre-existing behavior).
+/// Carries the authorizing account and its password through the install path.
+/// The secret lives in SecretBytes and is overwritten when the credentials are
+/// released; `password` creates a short-lived String only for installer stdin
+/// and local validation. Never log, persist or pass it in argv.
 struct InstallCredentials {
     let username: String
-    let password: String
-    /// True if these credentials came from the user-saved-password keychain
-    /// path. If startosinstall rejects them anyway, the failure handler will
-    /// delete the stale entry so the user gets re-prompted on the next attempt.
+    let secret: SecretBytes
+    let source: CredentialSourceKind
+    /// True if these credentials are the user's own saved or prompted password.
+    /// If the installer rejects them, the failure handler deletes a stale saved
+    /// entry so the user is asked again on the next attempt.
     let fromSavedUserPassword: Bool
 
-    init(username: String, password: String, fromSavedUserPassword: Bool = false) {
+    init(username: String, password: String, source: CredentialSourceKind, fromSavedUserPassword: Bool = false) {
         self.username = username
-        self.password = password
+        self.secret = SecretBytes(password)
+        self.source = source
         self.fromSavedUserPassword = fromSavedUserPassword
     }
+    init(_ sourced: SourcedCredential) {
+        username = sourced.account
+        secret = sourced.secret
+        source = sourced.source
+        fromSavedUserPassword = sourced.fromUserPassword
+    }
+    var password: String { secret.stringValue() }
 }
 
 final class SelfServiceInstallContext {
@@ -408,7 +418,7 @@ struct InstallWorkflow {
         let (cachedPartial, _) = shell("find /private/var/folders -maxdepth 12 -name 'InstallAssistant.pkg.partial' 2>/dev/null | head -1")
         let partial = cachedPartial.trimmingCharacters(in: .whitespacesAndNewlines)
         if !partial.isEmpty {
-            let (sizeOut, _) = shell("du -sh \"\(partial)\" 2>/dev/null | awk '{print $1}'")
+            let sizeOut = diskUsage(partial, humanReadable: true)
             let sz = sizeOut.trimmingCharacters(in: .whitespaces)
             cliLog("[Install] Found partial download (\(sz)) — softwareupdate will resume")
             try? "0.01\nResuming previous download (\(sz) already downloaded)…"
@@ -573,7 +583,7 @@ struct InstallWorkflow {
         var largest = Int64(0)
 
         func checkPath(_ path: String) {
-            let (sizeStr, _) = shell("du -sk \"\(path)\" 2>/dev/null | awk '{print $1}'")
+            let sizeStr = diskUsage(path)
             if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)), kb > 0 {
                 let bytes = kb * 1024
                 if bytes > largest { largest = bytes }
@@ -627,7 +637,7 @@ struct InstallWorkflow {
             let path = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !path.isEmpty, path.hasPrefix("/") else { continue }
             // Use du -sk (actual blocks written) not stat -f%z (pre-allocated size)
-            let (sizeStr, _) = shell("du -sk \"\(path)\" 2>/dev/null | awk '{print $1}'")
+            let sizeStr = diskUsage(path)
             if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)), kb > 0 {
                 let bytes = kb * 1024
                 if bytes > largestBytes {
@@ -642,7 +652,7 @@ struct InstallWorkflow {
             let (appOut, _) = shell("find /Applications -maxdepth 2 -name 'Install*.app' -type d 2>/dev/null | head -1")
             let appPath = appOut.trimmingCharacters(in: .whitespacesAndNewlines)
             if !appPath.isEmpty {
-                let (sizeStr, _) = shell("du -sk \"\(appPath)\" 2>/dev/null | awk '{print $1}'")
+                let sizeStr = diskUsage(appPath)
                 if let kb = Int64(sizeStr.trimmingCharacters(in: .whitespacesAndNewlines)) {
                     largestBytes = kb * 1024
                 }
@@ -753,6 +763,12 @@ struct InstallWorkflow {
         guard code == 0, status.lowercased().contains("enabled") else {
             showError("The authorizing account needs Secure Token. Please contact IT.", uiPath: uiPath, cfgPath: cfgPath); return false
         }
+        // Diagnostic only: Apple silicon installs need a volume owner. A wrong
+        // verdict here must not block an installation macOS itself would accept.
+        let ownership = volumeOwnership(creds.username)
+        if ownership == .notOwner || ownership == .notCryptoUser {
+            cliLog("[Install] Warning: the authorizing account is not an APFS volume owner; the installer may refuse it")
+        }
         return true
     }
 
@@ -816,88 +832,33 @@ struct InstallWorkflow {
 
     /// Unified credential resolution for every install path.
     ///
-    /// Runs selectAuthMethod, handles each case, and returns InstallCredentials
-    /// carrying both the admin username (which may differ from console user when
-    /// LAPS or a separate admin is used) and the password.
-    ///
-    /// LAPS fetch failures fall back through keychain → config; otherwise defer to IT instead
-    /// of aborting — a transient Jamf outage should not brick the install.
+    /// Sources come from auth.credentialSources (see CredentialBroker.swift):
+    /// userKeychain → userPrompt → brokerURL → systemKeychain in the configured
+    /// order. Client Macs never fetch credentials from Jamf, and YAML never holds
+    /// passwords. When no source yields a credential the installation is left
+    /// for IT instead of failing open.
     private func resolveInstallCredentials(uiPath: String, cfgPath: String,
                                            skipInitialPrompt: Bool,
                                            contextLabel: String) -> InstallCredentials? {
-        if config.auth.promptUserForInstall {
-            guard let user=consoleUser() else{return nil}
-            if let password=readUserPasswordFromLoginKeychain(account:user.name) {
-                if validateUserPassword(account:user.name,password:password) {
-                    return InstallCredentials(username:user.name,password:password,fromSavedUserPassword:true)
-                }
-                deleteUserPasswordFromLoginKeychain(account:user.name)
+        let kinds = CredentialSourcePolicy.effective(configured: config.auth.credentialSources,
+                                                     promptUserForInstall: config.auth.promptUserForInstall)
+        cliLog("[Install] Authorization sources (\(contextLabel)): " + (kinds.isEmpty ? "none (invalid auth.credentialSources)" : kinds.map(\.rawValue).joined(separator: ", ")))
+        let sources: [InstallCredentialSource] = kinds.map { kind in
+            switch kind {
+            case .userKeychain:   return UserKeychainCredentialSource()
+            case .userPrompt:     return UserPromptCredentialSource(uiPath: uiPath)
+            case .systemKeychain: return SystemKeychainCredentialSource(account: config.auth.localAccount)
+            case .brokerURL:
+                return BrokerCredentialSource(settings: config.broker.settings, serialNumber: machineSerialNumber,
+                                              clientVersion: cliVersion, transport: UnavailableCredentialBrokerTransport(),
+                                              caFileIsProtected: { protectedRootFile($0) })
             }
-            return requestConsoleInstallAuthorization(uiPath:uiPath)
         }
-        let method = selectAuthMethod(config: config)
-        cliLog("[Install] Auth method selected: \(method.rawValue) (\(contextLabel))")
-
-        switch method {
-        case .bootstrapToken:
-            // Not reachable from install paths (allowBootstrapToken=false default),
-            // but log it for completeness if it ever is.
-            cliLog("[Install] Bootstrap Token branch hit from install path — unexpected")
-            return nil
-
-        case .laps:
-            do {
-                let result = try JamfLAPSClient(config: config).fetchPassword()
-                cliLog("[Install] LAPS fetch succeeded for account: \(result.username)")
-                return InstallCredentials(username: result.username, password: result.password)
-            } catch {
-                cliLog("[Install] LAPS fetch failed: \(error) — falling back to keychain/config")
-                return resolveInstallCredentialsFallback(uiPath: uiPath, cfgPath: cfgPath,
-                                                         skipInitialPrompt: skipInitialPrompt)
-            }
-
-        case .keychain:
-            guard let pwd = keychainPassword(), !pwd.isEmpty else {
-                cliLog("[Install] Keychain reported present but empty — falling back")
-                return resolveInstallCredentialsFallback(uiPath: uiPath, cfgPath: cfgPath,
-                                                         skipInitialPrompt: skipInitialPrompt)
-            }
-            let account = credentialAccountName()
-            cliLog("[Install] Using System Keychain password for account: \(account)")
-            return InstallCredentials(username: account, password: pwd)
-
-        case .config:
-            let account = credentialAccountName()
-            cliLog("[Install] Using config file password for account: \(account) (plain text — consider keychain or LAPS)")
-            return InstallCredentials(username: account, password: config.auth.localPassword)
-
-        case .unavailable:
-            cliLog("[Install] No unattended authorization is available; leaving installation unstarted for IT")
+        guard let sourced = CredentialChain(sources: sources).resolve(log: cliLog) else {
+            cliLog("[Install] No authorization source yielded a credential; leaving installation for IT")
             return nil
         }
-    }
-
-    /// Runs the remaining chain (keychain → config; otherwise defer to IT) when LAPS fails.
-    private func resolveInstallCredentialsFallback(uiPath: String, cfgPath: String,
-                                                    skipInitialPrompt: Bool) -> InstallCredentials? {
-        let account = credentialAccountName()
-        if !account.isEmpty, let pwd = keychainPassword(), !pwd.isEmpty {
-            cliLog("[Install] Fallback: using System Keychain password for \(account)")
-            return InstallCredentials(username: account, password: pwd)
-        }
-        if !account.isEmpty && !config.auth.localPassword.isEmpty {
-            cliLog("[Install] Fallback: using config file password for \(account)")
-            return InstallCredentials(username: account, password: config.auth.localPassword)
-        }
-        cliLog("[Install] No managed credentials are available; user password prompts are disabled")
-        return nil
-    }
-
-    /// Picks the admin account name for non-LAPS paths.
-    /// Requires an IT-configured account; never assumes the console user.
-    private func credentialAccountName() -> String {
-        if !config.auth.localAccount.isEmpty { return config.auth.localAccount }
-        return ""
+        return InstallCredentials(sourced)
     }
 
     private func showError(_ message: String, uiPath: String, cfgPath: String) {
@@ -908,6 +869,66 @@ struct InstallWorkflow {
         shell("pkill -x push-ui 2>/dev/null || true"); Thread.sleep(forTimeInterval: 0.3)
         launchUIAsUser("\"\(uiPath)\" --state error --config \"\(cfgPath)\" --error \(shellArgument(message))")
     }
+}
+
+/// `du -sk`/`-sh` first field without a shell: paths found on disk (installer
+/// names, lsof output) are never parsed as shell syntax.
+func diskUsage(_ path: String, humanReadable: Bool = false) -> String {
+    let (output, status) = runDirect("/usr/bin/du", [humanReadable ? "-sh" : "-sk", "--", path], discardStderr: true)
+    guard status == 0 else { return "" }
+    return output.split(whereSeparator: { $0 == "\t" || $0 == " " || $0 == "\n" }).first.map(String.init) ?? ""
+}
+
+// MARK: - Concrete authorization sources
+
+/// The logged-in user's own password, previously saved in their login Keychain.
+/// Invalid entries are deleted so the user is asked again.
+struct UserKeychainCredentialSource: InstallCredentialSource {
+    let kind = CredentialSourceKind.userKeychain
+    func obtain() -> CredentialSourceOutcome {
+        guard let user = consoleUser() else { return .unavailable("no logged-in user") }
+        guard let password = readUserPasswordFromLoginKeychain(account: user.name) else { return .unavailable("no saved password") }
+        guard validateUserPassword(account: user.name, password: password) else {
+            deleteUserPasswordFromLoginKeychain(account: user.name)
+            return .unavailable("saved password is no longer valid; removed")
+        }
+        return .credential(.init(account: user.name, secret: SecretBytes(password), source: kind, fromUserPassword: true, expiresAt: nil))
+    }
+}
+
+/// Asks the logged-in user in their desktop session through push-ui.
+struct UserPromptCredentialSource: InstallCredentialSource {
+    let kind = CredentialSourceKind.userPrompt
+    let uiPath: String
+    func obtain() -> CredentialSourceOutcome {
+        guard let credentials = requestConsoleInstallAuthorization(uiPath: uiPath) else { return .unavailable("user did not authorize") }
+        return .credential(.init(account: credentials.username, secret: credentials.secret, source: kind, fromUserPassword: true, expiresAt: nil))
+    }
+}
+
+/// IT-provisioned local admin password in this Mac's System Keychain.
+struct SystemKeychainCredentialSource: InstallCredentialSource {
+    let kind = CredentialSourceKind.systemKeychain
+    let account: String
+    func obtain() -> CredentialSourceOutcome {
+        guard isAppleSilicon() else { return .unavailable("Intel install paths do not request credentials") }
+        guard CredentialValidation.isSafeAccountName(account) else { return .unavailable("auth.localAccount is not set or not a valid account name") }
+        guard let password = keychainPassword(), !password.isEmpty else { return .unavailable("no System Keychain password") }
+        return .credential(.init(account: account, secret: SecretBytes(password), source: kind, fromUserPassword: false, expiresAt: nil))
+    }
+}
+
+extension CLIBrokerConfig {
+    var settings: CredentialBrokerSettings {
+        .init(url: url, caCertificatePath: caCertificatePath, identityLabel: identityLabel, campaignID: campaignID, timeoutSeconds: timeoutSeconds)
+    }
+}
+
+/// Root-owned regular file whose parents are not group/world-writable.
+func protectedRootFile(_ path: String) -> Bool {
+    var info = stat()
+    guard lstat(path, &info) == 0, info.st_uid == 0, info.st_mode & S_IFMT == S_IFREG, info.st_mode & 0o022 == 0 else { return false }
+    return selfServiceProtectedPath(path)
 }
 
 /// Only called from an installation path when explicitly enabled in YAML.
@@ -933,7 +954,7 @@ private func requestConsoleInstallAuthorization(uiPath:String)->InstallCredentia
             return nil
         }
         guard let current=consoleUser(),current.uid==user.uid,current.name==user.name,let value=InstallAuthorizationReply.decode(data,expectedAccount:user.name) else {cliLog("[Auth] Password reply was invalid or desktop user changed");return nil}
-        return InstallCredentials(username:value.account,password:value.password,fromSavedUserPassword:true)
+        return InstallCredentials(username:value.account,password:value.password,source:.userPrompt,fromSavedUserPassword:true)
     }catch{cliLog("[Auth] Could not launch password helper (error code \((error as NSError).code))");return nil}
 }
 
@@ -979,7 +1000,7 @@ struct SelfServiceUpgradeCommand {
             effective=SelfServiceOfferPolicy.withManagedAuthorization(effective,installed:installed)
         }
         var yaml=original
-        for (section,key,value) in [("update","targetVersion",selected.version),("update","macOSName",effective.update.macOSName),("update","releaseType",currentMajor<major ? "major":"minor"),("update","deadline",""),("auth","localPassword",""),("jamfLAPS","clientSecret","")] {yaml=updatingYAMLString(yaml,section:[section],field:key,value:value)}
+        for (section,key,value) in [("update","targetVersion",selected.version),("update","macOSName",effective.update.macOSName),("update","releaseType",currentMajor<major ? "major":"minor"),("update","deadline",""),] {yaml=updatingYAMLString(yaml,section:[section],field:key,value:value)}
         let folder=URL(fileURLWithPath:"/private/var/run/com.push/self-service-"+UUID().uuidString)
         do{try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o755]);try Data(yaml.utf8).write(to:folder.appendingPathComponent("ui.yaml"));try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:folder.appendingPathComponent("ui.yaml").path)}catch{cliError("Could not prepare the isolated offer presentation.");exit(1)}
         defer{try? FileManager.default.removeItem(at:folder)}

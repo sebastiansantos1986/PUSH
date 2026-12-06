@@ -110,7 +110,7 @@ struct ConfigCommand {
         case "auto.majorDeadlineDays":             return "\(config.auto.majorDeadlineDays)"
         case "auto.minorMaxDeferrals":             return "\(config.auto.minorMaxDeferrals)"
         case "auto.majorMaxDeferrals":             return "\(config.auto.majorMaxDeferrals)"
-        case "auto.adminWebhookURL":               return config.auto.adminWebhookURL
+        case "auto.adminWebhookURL":               return redactedValue(config.auto.adminWebhookURL)
         case "auto.notifyAdminOnDetection":        return "\(config.auto.notifyAdminOnDetection)"
         case "auto.notifyOnDeadlineHit":           return "\(config.auto.notifyOnDeadlineHit)"
         case "auto.notifyOnDeferralExhausted":     return "\(config.auto.notifyOnDeferralExhausted)"
@@ -122,14 +122,17 @@ struct ConfigCommand {
         case "jamf.eaName":                       return config.jamf.eaName
         case "jamf.url":                          return config.jamf.url
         case "jamf.reportEAAfterCheck":           return "\(config.jamf.reportEAAfterCheck)"
-        case "jamf.clientId":                     return config.jamf.clientId
-        case "jamf.clientSecret":                 return redactedValue(config.jamf.clientSecret)
-        case "jamf.accountName":                  return config.jamf.accountName
-        case "jamf.accountPassword":              return redactedValue(config.jamf.accountPassword)
-        case "jamf.computerId":                   return config.jamf.computerId
         case "auth.promptUserForInstall": return "\(config.auth.promptUserForInstall)"
         case "auth.localAccount":                 return config.auth.localAccount
-        case "auth.localPassword":                return redactedValue(config.auth.localPassword)
+        case "auth.credentialSources":            return config.auth.credentialSources
+        case "broker.url":                        return config.broker.url
+        case "broker.caCertificatePath":          return config.broker.caCertificatePath
+        case "broker.identityLabel":              return config.broker.identityLabel
+        case "broker.campaignID":                 return config.broker.campaignID
+        case "broker.timeoutSeconds":             return "\(config.broker.timeoutSeconds)"
+        case "selfUpdate.enabled":                return "\(config.selfUpdate.enabled)"
+        case "update.teamID":                     return config.update.teamID
+        case "update.selfUpdateURL":              return config.update.selfUpdateURL
         case "preflight.minBatteryPercent":       return "\(config.preflight.minBatteryPercent)"
         case "preflight.checkNetworkReachability":return "\(config.preflight.checkNetworkReachability)"
         case "preflight.skipOnVPN":               return "\(config.preflight.skipOnVPN)"
@@ -225,10 +228,11 @@ struct ConfigCommand {
     static func upsertingConfig(_ source: String, key: String, value: String) throws -> String {
         let parts = key.split(separator:".",omittingEmptySubsequences:false).map(String.init)
         guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { throw CLIError.invalidKey(key) }
+        guard !CLIConfig.isCredentialKey(parts[1]) else {
+            throw CLIError.invalidValue("\(key) is a credential. Passwords and secrets are never stored in PUSH YAML.")
+        }
         let schema = try JSONSerialization.jsonObject(with:JSONEncoder().encode(CLIConfig())) as! [String:Any]
-        let fields: [String:Any]?
-        if parts[0] == "laps" { fields = (schema["jamf"] as? [String:Any])?["laps"] as? [String:Any] }
-        else { fields = schema[parts[0]] as? [String:Any] }
+        let fields = schema[parts[0]] as? [String:Any]
         guard let sample = fields?[parts[1]] else { throw CLIError.invalidKey(key) }
         let encoded: String
         if sample is String {
@@ -254,6 +258,8 @@ struct ConfigCommand {
         }
         guard headers <= 1 else { throw CLIError.invalidValue("Merge duplicate \(parts[0]) sections before editing") }
         let result = updatingYAMLScalar(source,section:[parts[0]],field:parts[1],encoded:encoded)
+        let forbidden = CLIConfig.forbiddenCredentialKeys(in:result)
+        guard forbidden.isEmpty else { throw CLIError.invalidValue("Remove credential keys first: " + forbidden.joined(separator:", ")) }
         let parsed = CLIConfig.parse(yaml:result)
         if parts[0] == "entra", !EntraNudgeCommand.valid(parsed.entra) { throw CLIError.invalidValue("Invalid Entra policy settings") }
         return result
@@ -262,12 +268,26 @@ struct ConfigCommand {
     // MARK: - Validate
 
     private func validateConfig() {
-        guard let config = try? loadConfig() else {
+        let config: CLIConfig
+        do { config = try loadConfig() } catch let refusal as CLIConfigCredentialError {
+            cliError(refusal.description); exit(1)
+        } catch {
             cliError("Cannot load config — check YAML syntax at \(resolvedConfigPath ?? managedBase + "/config.yaml")")
             exit(1)
         }
 
         var issues: [String] = []
+        let sourceCheck = CredentialSourcePolicy.parse(config.auth.credentialSources)
+        if !sourceCheck.invalid.isEmpty { issues.append("auth.credentialSources has unknown or repeated entries: " + sourceCheck.invalid.joined(separator: ", ")) }
+        if CredentialSourcePolicy.effective(configured: config.auth.credentialSources, promptUserForInstall: config.auth.promptUserForInstall).contains(.brokerURL) {
+            issues += config.broker.settings.problems()
+        }
+        if CredentialSourcePolicy.parse(config.auth.credentialSources).sources.contains(.systemKeychain) {
+            cliWarning(CredentialSourcePolicy.systemKeychainWarning)
+        }
+        if config.selfUpdate.enabled {
+            issues += SelfUpdatePolicy.settingsProblems(enabled: true, teamID: config.update.teamID, releaseURL: config.update.selfUpdateURL)
+        }
         if config.auto.maximumMajorVersion>0 && config.auto.enforceMinimumMajorVersion>config.auto.maximumMajorVersion {issues.append("The minimum OS major is above the selected maximum.")}
 
         if !EntraNudgeCommand.valid(config.entra) { issues.append("Invalid Entra registration policy ID, app paths, message, or working hours") }
@@ -317,28 +337,11 @@ struct ConfigCommand {
 }
 
 private func isSensitiveConfigKey(_ key: String) -> Bool {
-    let lowered = key.lowercased()
-    return lowered.contains("password")
-        || lowered.contains("secret")
-        || lowered.contains("token")
+    CLIConfig.isSecretValueKey(key)
 }
 
 private func redactedValue(_ value: String) -> String {
     value.isEmpty ? "" : "(redacted)"
 }
 
-private func redactConfigContent(_ content: String) -> String {
-    let sensitiveFields = ["clientSecret", "accountPassword", "localPassword"]
-    return content.components(separatedBy: "\n").map { line in
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.hasPrefix("#"),
-              let field = sensitiveFields.first(where: { trimmed.hasPrefix("\($0):") }),
-              let colon = line.firstIndex(of: ":")
-        else { return line }
-
-        let currentValue = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-        guard !currentValue.isEmpty, currentValue != "\"\"" else { return line }
-        let prefix = line[..<line.range(of: field)!.lowerBound]
-        return "\(prefix)\(field): \"(redacted)\""
-    }.joined(separator: "\n")
-}
+func redactConfigContent(_ content: String) -> String { CLIConfig.redactedForDisplay(content) }

@@ -66,14 +66,14 @@ struct DashboardCommand {
             do {
                 try html.write(toFile: path, atomically: true, encoding: .utf8)
                 cliSuccess("Dashboard saved to \(path)")
-                if openBrowser { shell("open \"\(path)\"") }
+                if openBrowser { _ = runDirect("/usr/bin/open", ["--", path], discardStderr: true) }
             } catch {
                 cliError("Failed to write: \(error.localizedDescription)"); exit(1)
             }
         } else if openBrowser {
             let tmp = "/tmp/push-dashboard-\(Int(Date().timeIntervalSince1970)).html"
             try? html.write(toFile: tmp, atomically: true, encoding: .utf8)
-            shell("open \"\(tmp)\"")
+            _ = runDirect("/usr/bin/open", ["--", tmp], discardStderr: true)
             cliSuccess("Dashboard opened in browser")
         } else {
             print(html)
@@ -95,12 +95,12 @@ struct DashboardCommand {
         let statusBg     = compliant ? "rgba(48,209,88,0.12)" : "rgba(255,69,58,0.12)"
         let deferColor   = deferralPct > 66 ? "#ff453a" : deferralPct > 33 ? "#ff9500" : "#30d158"
         let accent       = accentHex.isEmpty ? "#0A84FF" : accentHex
-        let org          = orgName.isEmpty ? "PUSH" : orgName
+        let org          = TextSafety.htmlEscaped(orgName.isEmpty ? "PUSH" : orgName)
         let deadlineStr  = deadline.isEmpty ? "Not set" : deadline.prefix(10).description
         let daysStr      = daysUntilDeadline.map { "\($0) days" } ?? "—"
         let reasonsHTML  = deferralReasons.isEmpty
             ? "<span style='color:#888'>None recorded</span>"
-            : deferralReasons.map { "<span style='background:#2a2a2e;padding:3px 8px;border-radius:4px;font-size:12px'>\($0)</span>" }.joined(separator: " ")
+            : deferralReasons.map { "<span style='background:#2a2a2e;padding:3px 8px;border-radius:4px;font-size:12px'>\(TextSafety.htmlEscaped(TextSafety.singleLine($0)))</span>" }.joined(separator: " ")
 
         return """
 <!DOCTYPE html>

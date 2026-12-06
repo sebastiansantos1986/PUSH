@@ -127,16 +127,19 @@ struct StatusCommand {
         cliDivider()
         if let cfg = config {
             let account = cfg.auth.localAccount
-            cliInfo("Account:", cfg.auth.promptUserForInstall ? "(logged-in user; installation only)" : (account.isEmpty ? "(not set — IT authorization needs configuration)" : account))
-            cliInfo("User password prompts:", cfg.auth.promptUserForInstall ? "Enabled when needed; reuses login Keychain":"Disabled")
-            cliInfo("Keychain:", keychainPasswordExists() ? "✅ Password stored" : "Unavailable without interaction — IT setup needed")
-            if !cfg.auth.localPassword.isEmpty {
-                cliWarning("Plain text password in config.yaml — migrate: sudo push-cli auth set-password")
+            let sources = CredentialSourcePolicy.effective(configured: cfg.auth.credentialSources, promptUserForInstall: cfg.auth.promptUserForInstall)
+            cliInfo("Authorization sources:", sources.isEmpty ? "⚠️  none — auth.credentialSources is invalid" : sources.map(\.rawValue).joined(separator: " → "))
+            if sources.contains(.systemKeychain) {
+                cliInfo("Account:", account.isEmpty ? "(not set — IT authorization needs configuration)" : account)
+                cliInfo("Keychain:", keychainPasswordExists() ? "✅ Password stored" : "Unavailable without interaction — IT setup needed")
+            }
+            if sources.contains(.brokerURL) {
+                let problems = cfg.broker.settings.problems()
+                cliInfo("Credential broker:", problems.isEmpty ? "Configured (transport not available in this build)" : "⚠️  " + problems.joined(separator: "; "))
             }
 
             // Apple Silicon auth status
             if isAppleSilicon() {
-                cliInfo("Auth policy:", cfg.auth.promptUserForInstall ? "Saved user login Keychain; prompts only when needed" : (cfg.jamf.laps.enabled ? "Managed Jamf LAPS configured; availability checked at install time" : "Managed credentials or MDM required; no user prompt fallback"))
                 let btEscrowed = isBootstrapTokenEscrowed()
                 cliInfo("Bootstrap Token:", btEscrowed ? "✅ Escrowed to MDM" : "Not detected — IT must provision unattended authorization")
                 let stEnabled = consoleUserHasSecureToken()

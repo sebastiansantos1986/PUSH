@@ -35,7 +35,7 @@ struct LogCommand {
         guard FileManager.default.fileExists(atPath: logPath) else {
             cliPrint("(no log file found at \(logPath))"); return
         }
-        let (output, _) = shell("tail -n \(lines) \"\(logPath)\"")
+        let (output, _) = runDirect("/usr/bin/tail", ["-n", String(max(1, min(lines, 100_000))), logPath])
         cliPrint(output)
     }
 
@@ -44,7 +44,11 @@ struct LogCommand {
             cliPrint("(no log file yet — waiting for first run)")
         }
         cliPrint("Tailing \(logPath)… (Ctrl+C to stop)\n")
-        shell("tail -f \"\(logPath)\"")
+        // Stream directly to this terminal; no shell, no captured pipe.
+        let tail = Process()
+        tail.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
+        tail.arguments = ["-f", logPath]
+        do { try tail.run(); tail.waitUntilExit() } catch { cliError("Could not start tail") }
     }
 
     private func clearLog() {
@@ -119,14 +123,14 @@ struct InstallDaemonCommand {
 """
         do {
             try plist.write(toFile: plistPath, atomically: true, encoding: .utf8)
-            shell("chown root:wheel \"\(plistPath)\"")
-            shell("chmod 644 \"\(plistPath)\"")
+            _ = runDirect("/usr/sbin/chown", ["root:wheel", plistPath])
+            _ = runDirect("/bin/chmod", ["644", plistPath])
             // Use bootstrap (replaces deprecated launchctl load)
-            shell("launchctl bootout system \"\(plistPath)\" 2>/dev/null || true")
-            let (_, status) = shell("launchctl bootstrap system \"\(plistPath)\"")
+            _ = runDirect("/bin/launchctl", ["bootout", "system", plistPath], discardStderr: true)
+            let (_, status) = runDirect("/bin/launchctl", ["bootstrap", "system", plistPath])
 
             // Create symlink in /usr/local/bin for convenience
-            shell("ln -sf \"\(binary)\" /usr/local/bin/push-cli 2>/dev/null || true")
+            _ = runDirect("/bin/ln", ["-sf", binary, "/usr/local/bin/push-cli"], discardStderr: true)
 
             if status == 0 {
                 RuntimeHealthScope.monitorIntent("main",desired:"enabled",reason:"Administrator enabled macOS/app monitoring")
@@ -159,7 +163,9 @@ struct InstallDaemonCommand {
         if FileManager.default.fileExists(atPath: canonical) { return canonical }
         // Fallback: use argv[0] if it's a full absolute path and not a symlink
         let arg0 = CommandLine.arguments[0]
-        if arg0.hasPrefix("/") && !arg0.contains("/usr/local/bin") { return arg0 }
+        // Only a plain absolute path: it is written into the LaunchDaemon plist.
+        if arg0.hasPrefix("/") && !arg0.contains("/usr/local/bin"),
+           arg0.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || "/._-".unicodeScalars.contains($0) }) { return arg0 }
         return canonical
     }
 
@@ -196,7 +202,7 @@ struct UninstallDaemonCommand {
         }
 
         EntraNudgeCommand.uninstallSchedule()
-        shell("launchctl bootout system \"\(plistPath)\" 2>/dev/null || true")
+        _ = runDirect("/bin/launchctl", ["bootout", "system", plistPath], discardStderr: true)
 
         RuntimeHealthScope.monitorIntent("main",desired:"paused",reason:"Administrator paused macOS/app monitoring")
         var removed: [String] = []

@@ -74,8 +74,9 @@ struct DownloadCommand {
 
     private func runNativeWithLabel(label: String, config: CLIConfig) {
         let user    = consoleUser()
-        let pwd     = config.auth.localPassword.isEmpty ? nil : config.auth.localPassword
-        let acct    = config.auth.localAccount.isEmpty  ? nil : config.auth.localAccount
+        // Download-only: no password is read here (YAML never holds one).
+        let pwd: String? = nil
+        let acct: String? = nil
 
         cliLog("[Download] Running: softwareupdate --download \"\(label)\" [as: \(user?.name ?? "root")]")
         cliPrint("Downloading via softwareupdate… (this may take a while)")
@@ -160,8 +161,8 @@ struct DownloadCommand {
 
         // Get the build number for the target version using mist list
         cliPrint("Querying mist-cli for available installers…")
-        let listArgs = isBeta ? "--include-betas" : ""
-        let (listOut, _) = shell("\"\(mist)\" list installer --output-type csv --no-ansi --compatible \(listArgs) 2>/dev/null")
+        let listArgs = isBeta ? ["--include-betas"] : []
+        let (listOut, _) = runDirect(mist, ["list", "installer", "--output-type", "csv", "--no-ansi", "--compatible"] + listArgs, discardStderr: true)
         guard let build = parseMistBuild(version: version, csv: listOut) else {
             cliError("macOS \(version) not found via mist-cli")
             cliLog("[Download] mist list output:\n\(listOut)")
@@ -169,16 +170,17 @@ struct DownloadCommand {
         }
 
         cliInfo("Found build:", build)
-        let betaFlag = isBeta ? "--include-betas" : ""
+        let betaFlag = isBeta ? ["--include-betas"] : []
         let appName  = "Install %NAME%.app"
         let dlDir    = "\(managedBase)/downloads"
         guard AppleInstallerTrust.prepareDownloadDirectory() else { cliError("PUSH could not prepare its protected installer download folder."); exit(1) }
 
-        let cmd = "\"\(mist)\" download installer --force --no-ansi --output-directory \"\(dlDir)\" --compatible \(betaFlag) \"\(build)\" application --application-name \"\(appName)\""
-        cliLog("[Download] Running mist-cli: \(cmd)")
+        // Argument vector: the build string from mist's own output never reaches a shell.
+        let mistArguments = ["download", "installer", "--force", "--no-ansi", "--output-directory", dlDir, "--compatible"] + betaFlag + [build, "application", "--application-name", appName]
+        cliLog("[Download] Running mist-cli: \(mist) \(mistArguments.joined(separator: " "))")
         cliPrint("Downloading via mist-cli… (this may take a while)")
 
-        let (_, status) = shell(cmd)
+        let (_, status) = runDirect(mist, mistArguments)
         if status == 0 {
             cliSuccess("Download complete via mist-cli")
         } else {

@@ -13,6 +13,10 @@ update:
   prepareAtDeadlineWhenLoggedOut: true
   silentInstallAfterDeadline: false
   autoInstallAfterDeadline: false
+  # Developer ID Installer Team ID that signs PUSH packages. Self-update stays
+  # disabled without it. See docs/SELF-UPDATE.md.
+  teamID: ""
+  selfUpdateURL: ""
 ui:
   menuBarEnabled: true
   appName: "PUSH — Software Update"
@@ -25,6 +29,9 @@ auto:
   majorDeadlineDays: 14
   autoInstallNonSystemUpdates: false
 uptime:
+  enabled: false
+# Off by default: let MDM (or your management server) deliver PUSH packages.
+selfUpdate:
   enabled: false
 debug:
   dryRun: true
@@ -60,6 +67,10 @@ compliance:
   nonCompliantWallpaper: "/Library/Management/PUSH/assets/wallpapers/PUSH-NonCompliant.png"
   compliantWallpaper: ""
 
-# Opt-in existing user Keychain storage; prompts only for missing/invalid credentials.
+# Passwords, secrets and Jamf API credentials are never accepted in this file:
+# PUSH refuses to load it if one is present. See docs/CREDENTIAL-BROKER.md.
 auth:
   promptUserForInstall: false
+  # Ordered sources: userKeychain, userPrompt, brokerURL, systemKeychain.
+  # Blank uses userKeychain,userPrompt. systemKeychain only when listed explicitly.
+  credentialSources: ""
