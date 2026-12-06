@@ -210,3 +210,73 @@ func runCredentialPolicyChecks(_ check: (Bool, String) -> Void) {
     check(PlatformParsing.serialNumber(fromIORegistry: ioreg) == "C02ABC123XYZ", "serial parsed from ioreg output")
     check(PlatformParsing.serialNumber(fromIORegistry: "\"IOPlatformSerialNumber\" = \"$(id)\"") == nil, "implausible serial rejected")
 }
+
+func runSelfUpdatePolicyChecks(_ check: (Bool, String) -> Void) {
+    // MARK: Settings gate
+    check(!SelfUpdatePolicy.settingsProblems(enabled: false, teamID: "ABCDE12345", releaseURL: "https://api.github.com/repos/o/r/releases/latest").isEmpty, "self-update disabled unless explicitly enabled")
+    check(!SelfUpdatePolicy.settingsProblems(enabled: true, teamID: "", releaseURL: "https://api.github.com/repos/o/r/releases/latest").isEmpty, "no team ID keeps self-update disabled")
+    check(!SelfUpdatePolicy.settingsProblems(enabled: true, teamID: "ABCDE12345", releaseURL: "http://example.com/latest").isEmpty, "plain HTTP release URL refused")
+    check(SelfUpdatePolicy.settingsProblems(enabled: true, teamID: "ABCDE12345", releaseURL: "https://api.github.com/repos/o/r/releases/latest").isEmpty, "complete self-update settings accepted")
+    for bad in ["abcde12345", "ABCDE1234", "ABCDE123456", "ABCDE-1234", "ABCDE 1234"] { check(!SelfUpdatePolicy.isValidTeamID(bad), "invalid team ID rejected: \(bad)") }
+
+    // MARK: Release and manifest
+    let digest = String(repeating: "ab", count: 32)
+    let release = """
+    {"tag_name":"v1.17.0","assets":[
+     {"name":"PUSH-Client-1.17.0.pkg","browser_download_url":"https://github.com/o/r/releases/download/v1.17.0/PUSH-Client-1.17.0.pkg"},
+     {"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/o/r/releases/download/v1.17.0/SHA256SUMS.txt"},
+     {"name":"push-cli","browser_download_url":"https://github.com/o/r/releases/download/v1.17.0/push-cli"}]}
+    """
+    let parsed = SelfUpdatePolicy.parseRelease(Data(release.utf8))
+    check(parsed?.version == "1.17.0" && parsed?.packageName == "PUSH-Client-1.17.0.pkg" && parsed?.checksumsURL.hasSuffix("SHA256SUMS.txt") == true, "release offers versioned package and manifest")
+    check(SelfUpdatePolicy.parseRelease(Data(release.replacingOccurrences(of: "\"SHA256SUMS.txt\"", with: "\"other.txt\"").utf8)) == nil, "release without manifest refused")
+    check(SelfUpdatePolicy.parseRelease(Data(release.replacingOccurrences(of: "https://github.com/o/r/releases/download/v1.17.0/PUSH-Client", with: "http://github.com/x/PUSH-Client").utf8)) == nil, "non-HTTPS package URL refused")
+    check(SelfUpdatePolicy.parseRelease(Data(release.replacingOccurrences(of: "v1.17.0\",\"assets", with: "1.17.0-beta\",\"assets").utf8)) == nil, "non-numeric tag refused")
+    let manifest = "\(digest)  PUSH-Client-1.17.0.pkg\n\(String(repeating: "cd", count: 32)) *PUSH-Admin-1.17.0.pkg\n"
+    check(SelfUpdatePolicy.expectedSHA256(in: manifest, fileName: "PUSH-Client-1.17.0.pkg") == digest, "manifest digest found for exact file name")
+    check(SelfUpdatePolicy.expectedSHA256(in: manifest, fileName: "PUSH-Admin-1.17.0.pkg") == String(repeating: "cd", count: 32), "binary-mode manifest entry parsed")
+    check(SelfUpdatePolicy.expectedSHA256(in: manifest, fileName: "PUSH-Client-1.17.pkg") == nil, "no partial file-name match")
+    check(SelfUpdatePolicy.expectedSHA256(in: manifest + manifest, fileName: "PUSH-Client-1.17.0.pkg") == nil, "duplicate manifest entries refused")
+    check(SelfUpdatePolicy.expectedSHA256(in: String(repeating: "zz", count: 32) + "  PUSH-Client-1.17.0.pkg", fileName: "PUSH-Client-1.17.0.pkg") == nil, "non-hex digest refused")
+    check(SelfUpdatePolicy.digestsMatch(digest, digest.uppercased()) && !SelfUpdatePolicy.digestsMatch(digest, String(repeating: "ab", count: 31) + "ac") && !SelfUpdatePolicy.digestsMatch("", ""), "digest comparison is exact")
+    check(SelfUpdatePolicy.isNewer("1.17.0", than: "1.16.7") && SelfUpdatePolicy.isNewer("1.16.10", than: "1.16.9") && !SelfUpdatePolicy.isNewer("1.16.7", than: "1.16.7") && !SelfUpdatePolicy.isNewer("1.15", than: "1.16.7"), "version ordering is numeric and never downgrades")
+    check(!SelfUpdatePolicy.isNewer("9.9", than: "test-only") && !SelfUpdatePolicy.isNewer("x", than: "1.0"), "unparseable versions are never newer")
+
+    // MARK: pkgutil --check-signature (recorded sample output)
+    let signed = """
+    Package "PUSH-Client-1.17.0.pkg":
+       Status: signed by a developer certificate issued by Apple for distribution
+       Notarization: trusted by the Apple notary service
+       Signed with a trusted timestamp on: 2026-12-01 10:00:00 +0000
+       Certificate Chain:
+        1. Developer ID Installer: Sebastian Santos (ABCDE12345)
+           Expires: 2031-02-01 22:12:15 +0000
+           SHA256 Fingerprint:
+               11 22 33
+           ------------------------------------------------------------------------
+        2. Developer ID Certification Authority
+           Expires: 2031-02-01 22:12:15 +0000
+           SHA256 Fingerprint:
+               44 55 66
+           ------------------------------------------------------------------------
+        3. Apple Root CA
+           Expires: 2035-02-09 21:40:36 +0000
+           SHA256 Fingerprint:
+               77 88 99
+    """
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed, status: 0, teamID: "ABCDE12345") == nil, "Developer ID Installer package for configured team accepted")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed, status: 0, teamID: "ZZZZZ99999") != nil, "package from another team refused")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed, status: 1, teamID: "ABCDE12345") != nil, "pkgutil failure refused")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: "Package \"x.pkg\":\n   Status: no signature\n", status: 1, teamID: "ABCDE12345") != nil, "unsigned package refused")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed.replacingOccurrences(of: "Developer ID Installer:", with: "Developer ID Application:"), status: 0, teamID: "ABCDE12345") != nil, "application certificate is not an installer identity")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed.replacingOccurrences(of: "signed by a developer certificate issued by Apple for distribution", with: "signed by a developer certificate issued by Apple (Development)"), status: 0, teamID: "ABCDE12345") != nil, "development-signed package refused")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed.replacingOccurrences(of: "3. Apple Root CA", with: "3. Example Root CA"), status: 0, teamID: "ABCDE12345") != nil, "chain not ending at Apple Root CA refused")
+    check(SelfUpdatePolicy.pkgutilRefusal(output: signed.replacingOccurrences(of: "(ABCDE12345)", with: "(ABCDE12345) "), status: 0, teamID: "ABCDE12345") == nil, "trailing whitespace in output tolerated")
+
+    // MARK: spctl --assess --type install (recorded sample output)
+    let accepted = "/Library/Management/PUSH/.self-update.a1b2c3/PUSH-Client-1.17.0.pkg: accepted\nsource=Notarized Developer ID\norigin=Developer ID Installer: Sebastian Santos (ABCDE12345)\n"
+    check(SelfUpdatePolicy.spctlRefusal(output: accepted, status: 0, teamID: "ABCDE12345") == nil, "notarized package accepted by Gatekeeper")
+    check(SelfUpdatePolicy.spctlRefusal(output: accepted.replacingOccurrences(of: "Notarized Developer ID", with: "Developer ID"), status: 0, teamID: "ABCDE12345") != nil, "signed but not notarized package refused")
+    check(SelfUpdatePolicy.spctlRefusal(output: accepted.replacingOccurrences(of: "ABCDE12345", with: "ZZZZZ99999"), status: 0, teamID: "ABCDE12345") != nil, "Gatekeeper origin from another team refused")
+    check(SelfUpdatePolicy.spctlRefusal(output: "/tmp/x.pkg: rejected\nsource=no usable signature\n", status: 3, teamID: "ABCDE12345") != nil, "Gatekeeper rejection refused")
+}

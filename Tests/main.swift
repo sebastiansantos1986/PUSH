@@ -1007,4 +1007,5 @@ check(restartCount==1,"duplicate preparation signals announce restart only once"
 check(liveAtRestart,"restart announcement is associated with a still-running child")
 
 runCredentialPolicyChecks { ok, name in check(ok, name) }
+runSelfUpdatePolicyChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

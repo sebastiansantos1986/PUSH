@@ -13,6 +13,10 @@ update:
   prepareAtDeadlineWhenLoggedOut: true
   silentInstallAfterDeadline: false
   autoInstallAfterDeadline: false
+  # Developer ID Installer Team ID that signs PUSH packages. Self-update stays
+  # disabled without it. See docs/SELF-UPDATE.md.
+  teamID: ""
+  selfUpdateURL: ""
 ui:
   menuBarEnabled: true
   appName: "PUSH — Software Update"
@@ -25,6 +29,9 @@ auto:
   majorDeadlineDays: 14
   autoInstallNonSystemUpdates: false
 uptime:
+  enabled: false
+# Off by default: let MDM (or your management server) deliver PUSH packages.
+selfUpdate:
   enabled: false
 debug:
   dryRun: true

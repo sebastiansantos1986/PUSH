@@ -282,6 +282,9 @@ struct ConfigCommand {
         if CredentialSourcePolicy.effective(configured: config.auth.credentialSources, promptUserForInstall: config.auth.promptUserForInstall).contains(.brokerURL) {
             issues += config.broker.settings.problems()
         }
+        if config.selfUpdate.enabled {
+            issues += SelfUpdatePolicy.settingsProblems(enabled: true, teamID: config.update.teamID, releaseURL: config.update.selfUpdateURL)
+        }
         if config.auto.maximumMajorVersion>0 && config.auto.enforceMinimumMajorVersion>config.auto.maximumMajorVersion {issues.append("The minimum OS major is above the selected maximum.")}
 
         if !EntraNudgeCommand.valid(config.entra) { issues.append("Invalid Entra registration policy ID, app paths, message, or working hours") }

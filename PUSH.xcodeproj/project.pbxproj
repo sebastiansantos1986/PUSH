@@ -60,6 +60,7 @@
 		U212 /* PreflightChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F212 /* PreflightChecks.swift */; };
 		U213 /* ReportCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F213 /* ReportCommand.swift */; };
 		U214 /* SelfUpdateCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F214 /* SelfUpdateCommand.swift */; };
+		USEC03 /* SelfUpdatePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FSEC03 /* SelfUpdatePolicy.swift */; };
 		USEC02 /* PlatformParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FSEC02 /* PlatformParsing.swift */; };
 		USEC01 /* CredentialBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FSEC01 /* CredentialBroker.swift */; };
 		U215 /* DashboardCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F215 /* DashboardCommand.swift */; };
@@ -139,6 +140,7 @@
 		F212 /* PreflightChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreflightChecks.swift; sourceTree = "<group>"; };
 		F213 /* ReportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportCommand.swift; sourceTree = "<group>"; };
 		F214 /* SelfUpdateCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfUpdateCommand.swift; sourceTree = "<group>"; };
+		FSEC03 /* SelfUpdatePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfUpdatePolicy.swift; sourceTree = "<group>"; };
 		FSEC02 /* PlatformParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformParsing.swift; sourceTree = "<group>"; };
 		FSEC01 /* CredentialBroker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialBroker.swift; sourceTree = "<group>"; };
 		F215 /* DashboardCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardCommand.swift; sourceTree = "<group>"; };
@@ -210,6 +212,7 @@
 				F212 /* PreflightChecks.swift */,
 				F213 /* ReportCommand.swift */,
 				F214 /* SelfUpdateCommand.swift */,
+				FSEC03 /* SelfUpdatePolicy.swift */,
 				FSEC02 /* PlatformParsing.swift */,
 				FSEC01 /* CredentialBroker.swift */,
 				F215 /* DashboardCommand.swift */,
@@ -447,6 +450,7 @@
 				U212 /* PreflightChecks.swift in Sources */,
 				U213 /* ReportCommand.swift in Sources */,
 				U214 /* SelfUpdateCommand.swift in Sources */,
+				USEC03 /* SelfUpdatePolicy.swift in Sources */,
 				USEC02 /* PlatformParsing.swift in Sources */,
 				USEC01 /* CredentialBroker.swift in Sources */,
 				U215 /* DashboardCommand.swift in Sources */,
