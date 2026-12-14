@@ -110,6 +110,13 @@ var logPath: String {
 
 func loadConfig() throws -> CLIConfig {
     guard let path = resolvedConfigPath else { throw CLIError.configNotFound }
+    // As root, the policy decides what runs with root privileges (update
+    // targets, self-update Team ID/URL, enforcement). Load it only from a
+    // regular root-owned file that only root can modify, in a root-protected folder.
+    if getuid() == 0, !protectedRootFile(path) {
+        reportConfigRefusalOnce(unprotectedConfigRefusal(path))
+        throw CLIError.configParseFailed("unprotected configuration file")
+    }
     do {
         let config = try CLIConfig.load(from: path)
         reportIgnoredJamfAPIKeys(path: path)
@@ -119,6 +126,12 @@ func loadConfig() throws -> CLIConfig {
         reportConfigRefusalOnce(refusal.description)
         throw refusal
     }
+}
+
+func unprotectedConfigRefusal(_ path: String) -> String {
+    "Refusing to load \(path) as root: the configuration must be a regular file (not a link) owned by root, "
+    + "not group- or world-writable, in folders only root can modify. Fix it with: "
+    + "sudo chown root:wheel <file> && sudo chmod 644 <file>"
 }
 
 private var reportedConfigMessages = Set<String>()
