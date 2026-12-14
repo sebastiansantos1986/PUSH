@@ -228,7 +228,18 @@ case "check":            CheckCommand(args: rest).run()
 case "reboot":           RebootCommand(args: rest).run()
 case "config":           ConfigCommand(args: rest).run()
 case "popup":            PopupCommand(args: rest).run()
-case "install":          InstallWorkflow(config: (try? loadConfig()) ?? CLIConfig()).run()
+case "install":
+    // "Add --dry-run to preview any command" must hold here too: this path can
+    // prompt for a password, download macOS and restart the Mac.
+    if rest.contains("--dry-run") {
+        cliPrint("Dry run: would run the macOS installation workflow. No prompt, download, credential use, state change or restart.")
+        exit(0)
+    }
+    guard let installConfig = try? loadConfig() else {
+        cliError("Cannot load config; no installation was started. Run: push-cli config validate")
+        exit(1)
+    }
+    InstallWorkflow(config: installConfig).run()
 case "download":         DownloadCommand(args: rest).run()
 case "install-extras":   InstallExtrasCommand(args: rest).run()
 case "install-safari":   InstallSafariCommand(args: rest).run()
