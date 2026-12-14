@@ -58,6 +58,16 @@ Required campaigns need an enabled automatic-check policy and installed/running 
 
 Explicit YAML `update.deadline` values override automatic deadlines and must include an ISO 8601 date, time and timezone. A deadline passing does not by itself enable automatic installation: the reviewed enforcement settings and valid authorization also matter. Optional Self Service offers do not change campaign deadlines or deferrals.
 
+Before a pilot, also note:
+
+- **Keys missing from YAML use built-in defaults that are not the paused template**: `auto.enabled`, `update.autoInstallAfterDeadline`, `auto.autoInstallNonSystemUpdates` and `uptime.enabled` default to `true` in code. Generated configurations should state every enforcement key explicitly.
+- **"Silent" enforcement still needs authorization.** On Apple silicon `update.silentInstallAfterDeadline` installs without the PUSH confirmation window, but with the default sources (`userKeychain,userPrompt`) the user is still asked for their password when no valid saved password exists. Only `brokerURL` or `systemKeychain` avoid a prompt.
+- **Apple DDM software-update enforcement wins.** With `ddm.enabled: true` (default) PUSH steps aside while a declarative enforcement targets a newer macOS than the running one (for example Jamf Managed Software Updates). Do not scope a PUSH campaign and a DDM enforcement with different targets or deadlines to the same Macs.
+- **Mist must be root-owned.** PUSH runs Mist as root and uses `/usr/local/bin/mist` or `/opt/homebrew/bin/mist` only when the binary and its folders are root-owned and not group/other-writable (the bundled Mist package is). A Homebrew copy is refused.
+- **The configuration must be root-owned.** As root, PUSH refuses a `config.yaml` that is a link, not owned by root, or group/world-writable (`root:wheel 0644` is correct).
+- **Installing a plain client package pauses monitoring.** The client package's preinstall boots out and removes the scheduled monitor; re-enable it (or use a configured client with monitor activation, or the Self Service repair package, which preserves monitoring) after every client upgrade.
+- `sudo push-cli install --dry-run` previews only; without `--dry-run` it runs the real installation workflow.
+
 Fresh standalone client installs use paused/dry-run defaults. Configure and activate a required campaign deliberately in Admin. See [client installation](docs/CLIENT-INSTALL-GUIDE.txt) and [configuration](https://github.com/sebastiansantos1986/PUSH/wiki/Configuration).
 
 ## Validation and pilot status
