@@ -558,13 +558,12 @@ struct AutoCheckCommand {
             succeeded = true
         } catch { issues.append("Apple Software Update: \(error.localizedDescription)") }
         if config.auto.useMist {
-            let candidates = ["/usr/local/bin/mist", "/opt/homebrew/bin/mist"]
-            if let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            if let binary = trustedMistBinary() {
                 do {
                     updates += try compatibleMistUpdates(binary: binary, current: currentMacOSVersion())
                     succeeded = true
                 } catch { issues.append("Mist: \(error.localizedDescription)") }
-            } else { issues.append("Optional mist-cli is missing; only Apple Software Update was checked.") }
+            } else { issues.append("Optional mist-cli is missing or not root-protected; only Apple Software Update was checked.") }
         }
         var state = loadState()
         if succeeded { state.lastDiscoveryDate = Date() }

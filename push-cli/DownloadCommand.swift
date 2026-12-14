@@ -154,7 +154,7 @@ struct DownloadCommand {
 
     private func runMist(config: CLIConfig, version: String) {
         guard let mist = findMistCLI() else {
-            cliError("mist-cli not found at /usr/local/bin/mist or /opt/homebrew/bin/mist")
+            cliError("No root-protected mist-cli found at /usr/local/bin/mist or /opt/homebrew/bin/mist (PUSH runs Mist as root and refuses a user-writable copy)")
             cliPrint("Install mist-cli: https://github.com/ninxsoft/mist-cli")
             exit(1)
         }
@@ -210,7 +210,6 @@ struct DownloadCommand {
     }
 
     private func findMistCLI() -> String? {
-        ["/usr/local/bin/mist", "/opt/homebrew/bin/mist"]
-            .first { FileManager.default.fileExists(atPath: $0) }
+        trustedMistBinary()
     }
 }

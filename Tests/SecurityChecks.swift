@@ -497,3 +497,18 @@ func runReviewFollowUpChecks(_ check: (Bool, String) -> Void) {
     }
     check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: [info], distribution: distribution, releaseVersion: "1.17.0", installedVersion: "1.17.0", allowReinstall: true) == nil, "--force reinstalls the same verified version only")
 }
+
+// MARK: - OS-update audit follow-ups (fix/os-update-audit)
+func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
+    // Mist runs as root: only a root-protected candidate is used, never a user-writable copy.
+    check(trustedMistBinary(candidates: ["/first/mist", "/second/mist"], protected: { $0 == "/second/mist" }) == "/second/mist",
+          "Mist discovery uses the first root-protected candidate")
+    check(trustedMistBinary(candidates: ["/first/mist", "/second/mist"], protected: { _ in false }) == nil,
+          "no root-protected Mist candidate means Mist is not executed")
+    let userOwned = FileManager.default.temporaryDirectory.appendingPathComponent("push-audit-mist-" + UUID().uuidString)
+    FileManager.default.createFile(atPath: userOwned.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+    defer { try? FileManager.default.removeItem(at: userOwned) }
+    if getuid() != 0 {
+        check(trustedMistBinary(candidates: [userOwned.path]) == nil, "a user-owned Mist binary is refused for root execution")
+    }
+}
