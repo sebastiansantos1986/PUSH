@@ -642,6 +642,35 @@ struct AutoCheckCommand {
     }
 }
 
+/// `softwareupdate --list` items that may be installed silently in the
+/// background: no restart, shutdown or halt action, and never a macOS item.
+/// Firmware/OS items that need a shutdown were previously treated as
+/// "non-system" because only "Action: restart" was excluded.
+func quietInstallableLabels(_ output: String) -> [String] {
+    var labels: [String] = []
+    var current = ""
+    var disruptive = false
+    func flush() {
+        if !current.isEmpty && !disruptive && !current.hasPrefix("-") && !current.lowercased().hasPrefix("macos") { labels.append(current) }
+    }
+    for line in output.components(separatedBy: "\n") {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("* Label:") {
+            flush()
+            current = String(trimmed.dropFirst("* Label:".count)).trimmingCharacters(in: .whitespaces)
+            disruptive = false
+        } else if !current.isEmpty {
+            let lower = trimmed.lowercased()
+            if lower.contains("action: restart") || lower.contains("action: shut down") || lower.contains("action: shutdown")
+                || lower.contains("action: halt") || lower.hasPrefix("title: macos") {
+                disruptive = true
+            }
+        }
+    }
+    flush()
+    return labels
+}
+
 // MARK: - Declarative software-update enforcement (DDM)
 
 /// Where macOS keeps declarative software-update enforcement state. The first
@@ -840,28 +869,9 @@ extension AutoCheckCommand {
         }
     }
 
-    /// Mirror of ExtrasCommand.parseNonSystemLabels — duplicated here to keep
-    /// AutoCheck self-contained. If we ever refactor, fold these together.
+    /// Labels safe to install silently; see quietInstallableLabels.
     private func parseNonSystemLabels(_ output: String) -> [String] {
-        var labels: [String] = []
-        var current = ""
-        var requiresRestart = false
-        for line in output.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("* Label:") {
-                // Flush previous candidate
-                if !current.isEmpty && !requiresRestart { labels.append(current) }
-                current = trimmed
-                    .replacingOccurrences(of: "* Label:", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-                requiresRestart = false
-            } else if trimmed.lowercased().contains("action: restart") {
-                requiresRestart = true
-            }
-        }
-        // Final candidate
-        if !current.isEmpty && !requiresRestart { labels.append(current) }
-        return labels
+        quietInstallableLabels(output)
     }
 }
 

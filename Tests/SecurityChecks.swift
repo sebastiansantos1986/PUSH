@@ -539,4 +539,22 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     check(ddmPendingTarget(running: "26.1", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == "26.2", "PUSH steps aside for a newer DDM target")
     check(ddmPendingTarget(running: "26.2", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == nil, "a stale DDM declaration for an installed version does not silence PUSH")
     check(ddmPendingTarget(running: "26.1", paths: ["/missing"], read: { ddmFiles[$0] }) == nil, "no DDM state means no step-aside")
+
+    // Background "non-system" installs must never pick restart/shutdown/macOS items.
+    let quietListing = """
+    Software Update Tool
+
+    Finding available software
+    Software Update found the following new or updated software:
+    * Label: Safari18.2-18.2
+    \tTitle: Safari, Version: 18.2, Size: 140000KiB, Recommended: YES,
+    * Label: macOS Tahoe 26.2-25C56
+    \tTitle: macOS Tahoe 26.2, Version: 26.2, Size: 3000000KiB, Recommended: YES, Action: restart,
+    * Label: Firmware Update-1.0
+    \tTitle: Firmware Update, Version: 1.0, Size: 1000KiB, Recommended: YES, Action: shut down,
+    * Label: Command Line Tools for Xcode-26.2
+    \tTitle: Command Line Tools for Xcode, Version: 26.2, Size: 900000KiB, Recommended: YES,
+    """
+    check(quietInstallableLabels(quietListing) == ["Safari18.2-18.2", "Command Line Tools for Xcode-26.2"],
+          "silent background installs exclude restart, shutdown and macOS items")
 }
