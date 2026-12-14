@@ -557,4 +557,16 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     """
     check(quietInstallableLabels(quietListing) == ["Safari18.2-18.2", "Command Line Tools for Xcode-26.2"],
           "silent background installs exclude restart, shutdown and macOS items")
+
+    // A staged install that never restarted must not block the campaign forever.
+    var stalePending = CLIDeferralState()
+    stalePending.beginInstallation(target: "26.2", running: "26.1", boot: 100)
+    stalePending.installOwnerPID = nil
+    let staleStart = stalePending.installStartedAt ?? Date()
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: staleStart.addingTimeInterval(2 * 3600)) == nil && stalePending.installStarted,
+          "a recently staged installation keeps waiting for its restart")
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: true, now: staleStart.addingTimeInterval(25 * 3600)) == nil && stalePending.installStarted,
+          "an active installer keeps an old staged installation pending")
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: staleStart.addingTimeInterval(25 * 3600)) != nil && !stalePending.installStarted && !stalePending.installCompleted,
+          "a staged installation that never restarted within 24 hours is released for retry")
 }
