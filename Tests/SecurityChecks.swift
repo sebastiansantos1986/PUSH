@@ -524,4 +524,19 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
           "a forced restart requires the countdown popup's own completion result")
     check(UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 600) == 15 && UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 3600) == 65,
           "the popup controller outlives the configured restart countdown")
+
+    // DDM coexistence: read the macOS 14+ persistence layout and ignore stale declarations.
+    func plistData(_ object: Any) -> Data { (try? PropertyListSerialization.data(fromPropertyList: object, format: .xml, options: 0)) ?? Data() }
+    let modernDDM = plistData(["SUCorePersistedStatePolicyFields": ["Declarations": [
+        "com.example.su.a": ["TargetOSVersion": "26.1", "TargetLocalDateTime": "2026-12-20T17:00:00"],
+        "com.example.su.b": ["TargetOSVersion": "26.2", "TargetBuildVersion": "25C56"]]]])
+    check(ddmTargetVersion(plist: modernDDM) == "26.2", "DDM target is read from the nested macOS 14+ declaration state")
+    check(ddmTargetVersion(plist: plistData(["TargetOSVersion": "15.7.3"])) == "15.7.3", "legacy flat DDM target remains readable")
+    check(ddmTargetVersion(plist: plistData(["Declarations": [["TargetOSVersion": "not-a-version"]]])) == nil && ddmTargetVersion(plist: Data("junk".utf8)) == nil,
+          "invalid DDM state never yields a target")
+    check(ddmTargetVersion(plist: plistData(["Wrapped": plistData(["TargetOSVersion": "26.3"])])) == "26.3", "DDM target inside embedded plist data is found")
+    let ddmFiles = ["/modern": modernDDM, "/legacy": plistData(["TargetOSVersion": "26.0"])]
+    check(ddmPendingTarget(running: "26.1", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == "26.2", "PUSH steps aside for a newer DDM target")
+    check(ddmPendingTarget(running: "26.2", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == nil, "a stale DDM declaration for an installed version does not silence PUSH")
+    check(ddmPendingTarget(running: "26.1", paths: ["/missing"], read: { ddmFiles[$0] }) == nil, "no DDM state means no step-aside")
 }

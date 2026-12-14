@@ -615,15 +615,11 @@ struct AutoCheckCommand {
             .sorted { !versionGTE($0.version, $1.version) }.last
     }
 
+    /// Target of an active Apple declarative (DDM) software-update enforcement
+    /// that this Mac has not reached yet. A stale declaration for a version
+    /// already installed does not make PUSH step aside.
     private func detectDDMVersion() -> String? {
-        let path = "/Library/Updates/declarative/softwareupdate.plist"
-        guard FileManager.default.fileExists(atPath: path),
-              let data  = FileManager.default.contents(atPath: path),
-              let plist = try? PropertyListSerialization.propertyList(
-                              from: data, format: nil) as? [String: Any],
-              let ver   = plist["TargetOSVersion"] as? String
-        else { return nil }
-        return ver
+        ddmPendingTarget(running: currentMacOSVersion())
     }
 
     private func sendWebhook(config: CLIConfig, update: DetectedUpdate, deadline: String) {
@@ -641,6 +637,54 @@ struct AutoCheckCommand {
         URLSession.shared.dataTask(with: req) { _,_,_ in sema.signal() }.resume()
         sema.wait()
     }
+}
+
+// MARK: - Declarative software-update enforcement (DDM)
+
+/// Where macOS keeps declarative software-update enforcement state. The first
+/// path is the one macOS 14+ writes (SUCorePersistedStatePolicyFields →
+/// Declarations → … → TargetOSVersion); the second is the path earlier PUSH
+/// builds read and is kept as a fallback.
+let ddmSoftwareUpdateStatePaths = [
+    "/private/var/db/softwareupdate/SoftwareUpdateDDMStatePersistence.plist",
+    "/Library/Updates/declarative/softwareupdate.plist",
+]
+
+/// Highest valid TargetOSVersion anywhere in a DDM state property list,
+/// including nested dictionaries, arrays and embedded property-list data.
+func ddmTargetVersion(plist data: Data) -> String? {
+    guard data.count <= 4_194_304,
+          let root = try? PropertyListSerialization.propertyList(from: data, format: nil) else { return nil }
+    var found: [String] = []
+    func walk(_ value: Any, depth: Int) {
+        guard depth < 16 else { return }
+        if let dict = value as? [String: Any] {
+            for (key, item) in dict {
+                if key == "TargetOSVersion", let text = item as? String,
+                   numericOSVersion(text.trimmingCharacters(in: .whitespaces)) != nil {
+                    found.append(text.trimmingCharacters(in: .whitespaces))
+                } else { walk(item, depth: depth + 1) }
+            }
+        } else if let list = value as? [Any] {
+            for item in list { walk(item, depth: depth + 1) }
+        } else if let nested = value as? Data, nested.count <= 1_048_576,
+                  let inner = try? PropertyListSerialization.propertyList(from: nested, format: nil) {
+            walk(inner, depth: depth + 1)
+        }
+    }
+    walk(root, depth: 0)
+    return found.max { !versionGTE($0, $1) }
+}
+
+/// DDM target that is newer than the running macOS, read only from root-owned
+/// regular files (no symlinks).
+func ddmPendingTarget(running: String, paths: [String] = ddmSoftwareUpdateStatePaths,
+                      read: (String) -> Data? = { OwnedFileRead.read($0, ownerUID: 0, maxBytes: 4_194_304) }) -> String? {
+    for path in paths {
+        guard let data = read(path), let target = ddmTargetVersion(plist: data) else { continue }
+        if !versionGTE(running, target) { return target }
+    }
+    return nil
 }
 
 // MARK: - CLIConfig YAML serializer (minimal, only fields we need to update)
