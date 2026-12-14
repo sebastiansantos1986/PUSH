@@ -87,8 +87,11 @@ struct AutoCheckCommand {
             }
             if !checkOnly && health.installCompleted && !oldState.installCompleted {
                 if oldState.installOrigin != "selfService" {NotificationManager(config:config).notifyInstallComplete(version:current,previousVersion:oldState.lastSeenVersion)}
-                if FileManager.default.isExecutableFile(atPath: config.jamf.binaryPath) {
-                    _ = runDirect(config.jamf.binaryPath, ["recon"])
+                // Same rule as the EA report: only a root-protected jamf binary runs as root.
+                if trustedEntraBinary(config.jamf.binaryPath) {
+                    _ = runDirect(config.jamf.binaryPath, ["recon"], discardStderr: true)
+                } else if !config.jamf.binaryPath.isEmpty {
+                    cliLog("[Jamf] Inventory update skipped: jamf.binaryPath is not a root-protected jamf binary")
                 }
             }
         }
