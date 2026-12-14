@@ -711,7 +711,7 @@ extension AutoCheckCommand {
 
         case .showWarning(let days, let remaining):
             // Need a console user to show UI to
-            guard let user = consoleUser() else {
+            guard consoleUser() != nil else {
                 cliLog("[Uptime] Warning needed but no console user — will retry next run")
                 return
             }
@@ -720,8 +720,10 @@ extension AutoCheckCommand {
             guard FileManager.default.fileExists(atPath: uiPath) else { return }
 
             cliLog("[Uptime] Showing warning popup (uptime=\(days)d, deferrals remaining=\(remaining))")
-            // Block on the popup — exit code 0 = restart now, 1 = later
-            let cmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state rebootNudge --config \"\(cfgPath)\" --uptime-days \(days) --deferrals-remaining \(remaining)"
+            // Block on the popup — exit code 0 = restart now, 1 = later.
+            // runUIBlocking adds the launchctl/sudo/open wrapper itself; the command
+            // must start with the popup binary or PopupLaunchProtocol refuses it.
+            let cmd = UptimePopupCommand.nudge(uiPath: uiPath, configPath: cfgPath, days: days, remaining: remaining)
             let status = runUIBlocking(cmd)
 
             switch Int(status) {
@@ -735,7 +737,7 @@ extension AutoCheckCommand {
             }
 
         case .showForce(let days, let timer):
-            guard let user = consoleUser() else {
+            guard consoleUser() != nil else {
                 cliLog("[Uptime] Force needed but no console user — will retry next run")
                 return
             }
@@ -744,12 +746,17 @@ extension AutoCheckCommand {
             guard FileManager.default.fileExists(atPath: uiPath) else { return }
 
             cliLog("[Uptime] Showing FORCE popup (uptime=\(days)d, timer=\(timer)s)")
-            let cmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state rebootForce --config \"\(cfgPath)\" --uptime-days \(days) --timer-seconds \(timer)"
-            let status = runUIBlocking(cmd)
+            let cmd = UptimePopupCommand.force(uiPath: uiPath, configPath: cfgPath, days: days, timerSeconds: timer)
+            let status = runUIBlocking(cmd, timeoutMinutes: UptimePopupCommand.forceTimeoutMinutes(timerSeconds: timer))
 
-            // Force popup either: returns 0 when user clicked Restart Now,
-            // OR returns when the countdown reaches zero (also exit 0).
-            // Either way, we trigger restart.
+            // The force popup returns 0 when the user clicks Restart Now or its
+            // countdown reaches zero. Any other result means the countdown was
+            // never confirmed visible (launch refused, no window, timeout): do not
+            // restart a Mac whose user was never warned; retry on the next run.
+            guard UptimePopupCommand.restartAllowed(forceResult: status) else {
+                cliWarning("[Uptime] Force popup was not confirmed (exit \(status)); no restart. Will retry next run.")
+                return
+            }
             cliLog("[Uptime] Force popup completed (exit \(status)) — triggering restart")
             UptimeCheck.performRestart()
         }

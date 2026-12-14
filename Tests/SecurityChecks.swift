@@ -511,4 +511,17 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     if getuid() != 0 {
         check(trustedMistBinary(candidates: [userOwned.path]) == nil, "a user-owned Mist binary is refused for root execution")
     }
+
+    // Restart reminders: the popup command must be accepted by the launch protocol.
+    let auditUI = "/Library/Management/PUSH/push-ui.app/Contents/MacOS/push-ui"
+    let nudgeArgs = PopupLaunchProtocol.openArguments(command: UptimePopupCommand.nudge(uiPath: auditUI, configPath: "/Library/Management/PUSH/config.yaml", days: 15, remaining: 2), binary: auditUI, ready: "r", result: "s")
+    check(nudgeArgs != nil && nudgeArgs!.contains("rebootNudge") && nudgeArgs!.contains("--deferrals-remaining") && nudgeArgs!.contains("2"),
+          "restart warning popup command is accepted by the popup launch protocol")
+    let forceArgs = PopupLaunchProtocol.openArguments(command: UptimePopupCommand.force(uiPath: auditUI, configPath: "/Library/Management/PUSH/config.yaml", days: 21, timerSeconds: 600), binary: auditUI, ready: "r", result: "s")
+    check(forceArgs != nil && forceArgs!.contains("rebootForce") && forceArgs!.contains("600"),
+          "forced restart countdown popup command is accepted by the popup launch protocol")
+    check(UptimePopupCommand.restartAllowed(forceResult: 0) && ![1, 2, 99, 100, 101, -1].contains(where: { UptimePopupCommand.restartAllowed(forceResult: Int32($0)) }),
+          "a forced restart requires the countdown popup's own completion result")
+    check(UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 600) == 15 && UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 3600) == 65,
+          "the popup controller outlives the configured restart countdown")
 }
