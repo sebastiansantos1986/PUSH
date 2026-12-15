@@ -1,0 +1,24 @@
+# PUSH — Developer: Sebastian Santos
+# Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+# Sample data for previewing the prompt design with push-ui --manual-test.
+# Fake organisation and contact details. Never deploy this file.
+update:
+  targetVersion: "15.7.5"
+  macOSName: "macOS Sequoia"
+  releaseType: "minor"
+  deadline: "2026-12-18T17:00:00-08:00"
+  maxDeferrals: 5
+ui:
+  appName: "PUSH"
+  orgName: ""
+  popupBackgroundStyle: "frosted"
+  popupOpacityPercent: 85
+  itContactEmail: "help@acme.example"
+  itContactPhone: "555-0100"
+  helpURL: "https://help.acme.example"
+toast:
+  position: "topRight"
+  autoDismissSeconds: 0
+  soundName: ""
+debug:
+  dryRun: true
