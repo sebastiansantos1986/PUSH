@@ -826,14 +826,21 @@ extension AutoCheckCommand {
             let status = runUIBlocking(cmd, timeoutMinutes: UptimePopupCommand.forceTimeoutMinutes(timerSeconds: timer))
 
             // The force popup returns 0 when the user clicks Restart Now or its
-            // countdown reaches zero. Any other result means the countdown was
-            // never confirmed visible (launch refused, no window, timeout): do not
-            // restart a Mac whose user was never warned; retry on the next run.
+            // countdown reaches zero, and the controller returns 100 when the
+            // countdown was confirmed visible but push-ui then ended without a
+            // receipt (quit/killed after the warning): both restart. Any other
+            // result means the countdown was never confirmed visible (launch
+            // refused, no window): do not restart a Mac whose user was never
+            // warned; retry on the next run.
             guard UptimePopupCommand.restartAllowed(forceResult: status) else {
                 cliWarning("[Uptime] Force popup was not confirmed (exit \(status)); no restart. Will retry next run.")
                 return
             }
-            cliLog("[Uptime] Force popup completed (exit \(status)) — triggering restart")
+            if status == PopupSessionPolicy.visibleWithoutReceipt {
+                cliLog("[Uptime] Force countdown was shown, then the popup ended without a response — enforcing the restart")
+            } else {
+                cliLog("[Uptime] Force popup completed (exit \(status)) — triggering restart")
+            }
             UptimeCheck.performRestart()
         }
     }

@@ -326,8 +326,11 @@ Config can be controlled with:
                                            "--timer-seconds", "\(timer)"],
                                     timeoutMinutes: UptimePopupCommand.forceTimeoutMinutes(timerSeconds: timer))
         cliLog("[Reboot] Force popup exited with code \(status)")
-        if rest.contains("--restart") && UptimePopupCommand.restartAllowed(forceResult: status) {
+        let allowed = UptimePopupCommand.restartAllowed(forceResult: status)
+        if rest.contains("--restart") && allowed {
             UptimeCheck.performRestart()
+        } else if rest.contains("--restart") {
+            cliWarning("Restart not triggered: the countdown was not confirmed on screen (popup result \(status)).")
         } else {
             cliSuccess("Force popup completed")
             cliPrint("Restart not triggered. Add --restart if you want this command to restart after the countdown.")
@@ -428,6 +431,13 @@ enum UptimePopupCommand {
     static func forceTimeoutMinutes(timerSeconds: Int) -> Int {
         max(15, min(24 * 60, max(0, timerSeconds) / 60 + 5))
     }
-    /// Only an acknowledged Restart Now / completed countdown (exit 0) restarts.
-    static func restartAllowed(forceResult: Int32) -> Bool { forceResult == 0 }
+    /// A forced restart goes ahead when the countdown popup returned Restart Now /
+    /// a completed countdown (0), or when the countdown window was confirmed
+    /// visible and then ended without a receipt (100, see PopupSessionPolicy): a
+    /// user who quits or kills push-ui after being warned cannot cancel the
+    /// enforced restart. A window never confirmed visible (103), no console
+    /// session (101), a failed launch (99) or any other receipt never restarts.
+    static func restartAllowed(forceResult: Int32) -> Bool {
+        forceResult == 0 || forceResult == PopupSessionPolicy.visibleWithoutReceipt
+    }
 }

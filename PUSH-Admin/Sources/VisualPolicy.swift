@@ -154,12 +154,22 @@ enum ShellWords {
 // Launcher completion and popup completion are independent. LaunchServices may
 // return before a window exists; only an acknowledged, valid receipt is a choice.
 enum PopupSessionDecision:Equatable {case wait,finish(Int32)}
+//
+// Controller results (receipts themselves are limited to 0-7 and 99):
+//   99  launch failed; 101 no console session / wrong owner
+//   103 the window was never confirmed visible (including a timeout before
+//       visibility was acknowledged)
+//   100 the window WAS confirmed visible, then no receipt arrived before the
+//       controller timeout (the user quit or killed push-ui, or it hung).
+// 100 is produced only here and only with visible == true.
 enum PopupSessionPolicy {
+    static let visibleWithoutReceipt:Int32=100
+    static let neverVisible:Int32=103
     static func decision(visible:Bool,receipt:Int32?,launcherFailure:Bool,startupExpired:Bool,responseExpired:Bool)->PopupSessionDecision {
-        if let receipt {return .finish(visible ? receipt:103)}
+        if let receipt {return .finish(visible ? receipt:neverVisible)}
         if launcherFailure {return .finish(99)}
-        if !visible && startupExpired {return .finish(103)}
-        if responseExpired {return .finish(100)}
+        if !visible && (startupExpired || responseExpired) {return .finish(neverVisible)}
+        if responseExpired {return .finish(visibleWithoutReceipt)}
         return .wait
     }
 }

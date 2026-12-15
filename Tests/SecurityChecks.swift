@@ -520,8 +520,17 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     let forceArgs = PopupLaunchProtocol.openArguments(command: UptimePopupCommand.force(uiPath: auditUI, configPath: "/Library/Management/PUSH/config.yaml", days: 21, timerSeconds: 600), binary: auditUI, ready: "r", result: "s")
     check(forceArgs != nil && forceArgs!.contains("rebootForce") && forceArgs!.contains("600"),
           "forced restart countdown popup command is accepted by the popup launch protocol")
-    check(UptimePopupCommand.restartAllowed(forceResult: 0) && ![1, 2, 99, 100, 101, -1].contains(where: { UptimePopupCommand.restartAllowed(forceResult: Int32($0)) }),
-          "a forced restart requires the countdown popup's own completion result")
+    check(UptimePopupCommand.restartAllowed(forceResult: 0), "a completed countdown or Restart Now (0) restarts")
+    let visibleThenEnded: Int32
+    if case .finish(let code) = PopupSessionPolicy.decision(visible: true, receipt: nil, launcherFailure: false, startupExpired: true, responseExpired: true) { visibleThenEnded = code } else { visibleThenEnded = -1 }
+    check(visibleThenEnded == 100 && UptimePopupCommand.restartAllowed(forceResult: visibleThenEnded),
+          "a countdown confirmed visible that then ends without a receipt (user killed push-ui) still restarts")
+    let neverShown: Int32
+    if case .finish(let code) = PopupSessionPolicy.decision(visible: false, receipt: nil, launcherFailure: false, startupExpired: false, responseExpired: true) { neverShown = code } else { neverShown = -1 }
+    check(neverShown == 103 && !UptimePopupCommand.restartAllowed(forceResult: neverShown),
+          "a controller timeout without visibility is 103, never 100, and never restarts")
+    check(![1, 2, 99, 101, 103, -1].contains(where: { UptimePopupCommand.restartAllowed(forceResult: Int32($0)) }),
+          "a forced restart is refused for unconfirmed windows (103), no session (101), launch failure (99) and other receipts")
     check(UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 600) == 15 && UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 3600) == 65,
           "the popup controller outlives the configured restart countdown")
 
