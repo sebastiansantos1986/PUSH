@@ -140,12 +140,101 @@ enum AppPackageType: String, Codable, CaseIterable { case dmg, pkg, zip }
 
 enum AppVersionFeedFormat: String, Codable, CaseIterable {
     case chromeVersionHistory, mozillaProductDetails, vscodeReleases
-    var legacyID: String {
+    /// Microsoft's Edge release API (edgeupdates.microsoft.com/api/products): Stable, MacOS.
+    case edgeProducts
+    /// A Microsoft AutoUpdate (MAU) production-channel manifest (plist XML) on
+    /// officecdnmac.microsoft.com for one Office app (Word, Excel, PowerPoint, Outlook, OneNote).
+    case microsoftAutoUpdate
+    /// The formats PUSH parsed before version lookups were added; nil for newer formats.
+    var legacyID: String? {
         switch self {
         case .chromeVersionHistory: return "chrome"
         case .mozillaProductDetails: return "firefox"
         case .vscodeReleases: return "vscode"
+        case .edgeProducts, .microsoftAutoUpdate: return nil
         }
+    }
+}
+
+// MARK: - Version lookups (no download)
+// Developer: Sebastian Santos
+// Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+//
+// Official vendor version documents, read so the report can show a real "Latest"
+// without downloading the installer. A lookup only informs the report and the prompt;
+// the downloaded file's own version is still verified before anything is installed.
+enum AppVersionFeeds {
+    static let maxBytes = 2_097_152
+
+    /// Microsoft Edge: [{"Product":"Stable","Releases":[{"Platform":"MacOS","Architecture":"universal","ProductVersion":"…"}]}].
+    static func edge(_ data: Data) -> AppBundleVersion? {
+        guard data.count <= maxBytes, let products = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return nil }
+        var best: AppVersion?
+        for product in products where (product["Product"] as? String) == "Stable" {
+            for release in (product["Releases"] as? [[String: Any]]) ?? [] {
+                guard (release["Platform"] as? String) == "MacOS",
+                      let text = release["ProductVersion"] as? String, let version = AppVersion(text) else { continue }
+                if best.map({ $0 < version }) ?? true { best = version }
+            }
+        }
+        return best.map { AppBundleVersion(short: $0.raw, build: nil) }
+    }
+
+    /// Microsoft AutoUpdate manifest: a plist array of update dictionaries. The newest
+    /// "Update Version" (a build such as 16.115.26112915) that this macOS can run wins;
+    /// its marketing version comes from the Title ("Microsoft Word Update 16.115.3
+    /// (26112915)"), which is what the app's CFBundleShortVersionString shows.
+    static func microsoftAutoUpdate(_ data: Data, osVersion: String) -> AppBundleVersion? {
+        guard data.count <= maxBytes,
+              let items = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [[String: Any]] else { return nil }
+        let current = AppVersion(osVersion)
+        var best: (build: AppVersion, title: String)?
+        for item in items {
+            guard let text = item["Update Version"] as? String, let build = AppVersion(text),
+                  let title = item["Title"] as? String else { continue }
+            if let minimum = (item["Minimum OS"] as? String).flatMap({ AppVersion($0) }), let current, current < minimum { continue }
+            if best.map({ $0.build < build }) ?? true { best = (build: build, title: title) }
+        }
+        guard let best, let short = marketingVersion(fromTitle: best.title) else { return nil }
+        // Only the marketing version is returned: installed Office builds are compared by
+        // CFBundleShortVersionString, and the download is inspected before installing.
+        return AppBundleVersion(short: short, build: nil)
+    }
+
+    /// "Microsoft Word Update 16.115.3 (26112915)" -> "16.115.3". nil when the title
+    /// does not end in "<version> (<build>)".
+    static func marketingVersion(fromTitle title: String) -> String? {
+        guard title.count <= 200,
+              let range = title.range(of: #"([0-9]+(\.[0-9]+){1,3}) \([0-9]+\)$"#, options: .regularExpression) else { return nil }
+        let match = String(title[range])
+        guard let space = match.firstIndex(of: " ") else { return nil }
+        let version = String(match[..<space])
+        return AppVersion(version) != nil ? version : nil
+    }
+}
+
+// MARK: - Catalog entries that share an install path
+// Developer: Sebastian Santos
+// Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+//
+// Two catalog entries may name the same app path with different bundle IDs (for
+// example the ChatGPT app, whose newer builds use the com.openai.codex identifier).
+// Only the entry whose bundle ID matches the installed app describes it; the others
+// are treated as not installed instead of being reported as a mismatch.
+enum AppPathSharing {
+    /// Ids of entries to treat as not installed. `installedBundleID` reads the app at a path.
+    static func shadowedIDs(_ entries: [AppCatalogEntry], installedBundleID: (String) -> String?) -> Set<String> {
+        var byPath: [String: [AppCatalogEntry]] = [:]
+        for entry in entries { byPath[entry.installPath, default: []].append(entry) }
+        var shadowed = Set<String>()
+        for (path, group) in byPath where group.count > 1 {
+            guard let found = installedBundleID(path) else { continue }   // nothing installed: all report "not installed"
+            let ordered = group.sorted { $0.id < $1.id }
+            // The matching entry wins; with no match, the first entry alone reports the mismatch.
+            let keep = ordered.first { $0.bundleID == found } ?? ordered[0]
+            for entry in ordered where entry.id != keep.id { shadowed.insert(entry.id) }
+        }
+        return shadowed
     }
 }
 
@@ -621,6 +710,9 @@ enum AppPatchStatus: String, Codable, CaseIterable {
     case reportOnly = "report-only"
     case skipped = "skipped"
     case notInstalled = "not-installed"
+    /// The source only offers a "latest download" and no version: PUSH cannot tell
+    /// whether the app is current until it downloads and inspects the file.
+    case latestUnknown = "latest-unknown"
 
     var title: String {
         switch self {
@@ -632,6 +724,7 @@ enum AppPatchStatus: String, Codable, CaseIterable {
         case .reportOnly: return "Report only"
         case .skipped: return "Skipped"
         case .notInstalled: return "Not installed"
+        case .latestUnknown: return "Can't tell yet"
         }
     }
     /// Statuses that need IT or user attention.

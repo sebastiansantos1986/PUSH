@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.0",
+  "catalogVersion": "2026.12.1",
   "entries": [
     {
       "id": "google-chrome",
@@ -69,13 +69,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=2093504"
+        "url": "https://go.microsoft.com/fwlink/?linkid=2093504",
+        "versionFeed": "https://edgeupdates.microsoft.com/api/products",
+        "versionFeedFormat": "edgeProducts"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft Edge"
       ],
-      "minimumOS": "12.0"
+      "minimumOS": "12.0",
+      "notes": "Latest version from Microsoft's Edge release API (Stable, MacOS); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-word",
@@ -86,13 +89,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=525134"
+        "url": "https://go.microsoft.com/fwlink/?linkid=525134",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409MSWD2019.xml",
+        "versionFeedFormat": "microsoftAutoUpdate"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft Word"
       ],
-      "minimumOS": "13.0"
+      "minimumOS": "13.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (MSWD2019); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-excel",
@@ -103,13 +109,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=525135"
+        "url": "https://go.microsoft.com/fwlink/?linkid=525135",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409XCEL2019.xml",
+        "versionFeedFormat": "microsoftAutoUpdate"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft Excel"
       ],
-      "minimumOS": "13.0"
+      "minimumOS": "13.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (XCEL2019); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-powerpoint",
@@ -120,13 +129,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=525136"
+        "url": "https://go.microsoft.com/fwlink/?linkid=525136",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409PPT32019.xml",
+        "versionFeedFormat": "microsoftAutoUpdate"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft PowerPoint"
       ],
-      "minimumOS": "13.0"
+      "minimumOS": "13.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (PPT32019); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-outlook",
@@ -137,13 +149,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=525137"
+        "url": "https://go.microsoft.com/fwlink/?linkid=525137",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409OPIM2019.xml",
+        "versionFeedFormat": "microsoftAutoUpdate"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft Outlook"
       ],
-      "minimumOS": "13.0"
+      "minimumOS": "13.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (OPIM2019); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-onenote",
@@ -154,13 +169,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=820886"
+        "url": "https://go.microsoft.com/fwlink/?linkid=820886",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409ONMC2019.xml",
+        "versionFeedFormat": "microsoftAutoUpdate"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "Microsoft OneNote"
       ],
-      "minimumOS": "13.0"
+      "minimumOS": "13.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (ONMC2019); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-teams",
@@ -888,7 +906,22 @@
         "ChatGPT"
       ],
       "minimumOS": "14.0",
-      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL). Newer ChatGPT builds (merged with Codex) use the bundle ID com.openai.codex at the same path; see the openai-codex entry. PUSH uses whichever entry matches the installed bundle ID."
+    },
+    {
+      "id": "openai-codex",
+      "name": "ChatGPT (Codex)",
+      "bundleID": "com.openai.codex",
+      "installPath": "/Applications/ChatGPT.app",
+      "teamID": "2DC432GLL2",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [],
+      "minimumOS": "14.0",
+      "notes": "OpenAI's desktop app with Codex. It installs as /Applications/ChatGPT.app with the bundle ID com.openai.codex, so it shares its path with the older chatgpt entry (com.openai.chat); PUSH uses the entry whose bundle ID matches the installed app. Team ID 2DC432GLL2 confirmed against an installed, signed copy. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL) if it publishes one; otherwise there is no source yet. Source not yet reviewed, so report only until verified."
     },
     {
       "id": "grammarly",
@@ -1100,7 +1133,7 @@
       "bundleID": "com.todesktop.230313mzl4w4u92",
       "installPath": "/Applications/Cursor.app",
       "teamID": "VDXQ22DGB9",
-      "verified": false,
+      "verified": true,
       "source": {
         "type": "unknown"
       },
@@ -1109,7 +1142,7 @@
         "Cursor"
       ],
       "minimumOS": "11.0",
-      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+      "notes": "Team ID VDXQ22DGB9 confirmed against an installed, signed copy. Download source not yet confirmed; report only until an administrator adds one."
     },
     {
       "id": "ringcentral",
