@@ -105,7 +105,7 @@ struct AutoCheckCommand {
             if let request=UserRequests.take(config:config){UserRequests.result(request,"Installation awaits reboot verification. No duplicate update was started.")}
             cliPrint("An installation is awaiting reboot verification; no duplicate installation or new target will be scheduled."); return
         }
-        if config.ddm.enabled, let version = detectDDMVersion(), !checkOnly {
+        if config.ddm.enabled, !checkOnly, let version = detectDDMVersion(config: config) {
             NotificationHistory.record(state:"macOS",outcome:"delayed",reason:"Apple DDM manages the update; PUSH stepped aside")
             if let request=UserRequests.take(config:config){UserRequests.result(request,"MDM manages this update. PUSH did not start a competing workflow.")}
             cliPrint("Apple DDM is managing macOS \(version). PUSH will step aside."); return
@@ -196,7 +196,7 @@ struct AutoCheckCommand {
             switch request.action {
             case .install:
                 guard let live=try? loadConfig(),live.auto.enabled,!live.debug.dryRun,live.update.allowUserUpdateRequests,RetryPolicy.same(live.update.targetVersion,request.target),installationIsActive()==false,let pending=try? loadStateForAction(),!pending.installStarted else {UserRequests.result(request,"Live policy or installation state changed; no update was started.");return}
-                if live.ddm.enabled,detectDDMVersion() != nil {UserRequests.result(request,"MDM manages this update; PUSH did not start a competing workflow.");return}
+                if live.ddm.enabled,detectDDMVersion(config:live) != nil {UserRequests.result(request,"MDM manages this update; PUSH did not start a competing workflow.");return}
                 if live.schedule.skipInstallDuringScreenShare && isUserInMeeting() {UserRequests.result(request,"A meeting or screen share is active; retry after it ends.");return}
                 UserRequests.result(request,"Update request accepted. Installation preflight will recheck the configured target and authorization.")
                 InstallWorkflow(config:live,skipInitialPrompt:true).run();return
@@ -281,7 +281,7 @@ struct AutoCheckCommand {
             case .wait:return
             case .retry(let automatic,let failureID):
                 guard let live=try? loadConfig(),!live.debug.dryRun,live.auto.enabled,live.isPastDeadline,RetryPolicy.same(live.update.targetVersion,config.update.targetVersion),live.update.deadlineRecoveryEnabled,userIsLoggedIn(),installationIsActive()==false,let pending=try? loadStateForAction(),!pending.installStarted else {cliPrint("Retry deferred: live policy, session or installation safety state changed.");return}
-                if live.ddm.enabled,detectDDMVersion() != nil {cliPrint("Retry deferred to active DDM management.");return}
+                if live.ddm.enabled,detectDDMVersion(config:live) != nil {cliPrint("Retry deferred to active DDM management.");return}
                 if live.schedule.skipInstallDuringScreenShare && isUserInMeeting() {cliPrint("Retry deferred during a meeting or screen share.");return}
                 if automatic {
                     guard let failure=try? InstallRecoveryStore.load(),failure.id==failureID,RetryPolicy.automaticAllowed(failure,enabled:live.update.deadlineRecoveryEnabled,pastDeadline:live.isPastDeadline,dryRun:live.debug.dryRun,automaticInstall:live.update.autoInstallAfterDeadline || live.update.silentInstallAfterDeadline,limit:live.update.maxAutomaticRetriesPerDay,now:Date()),RetryPolicy.canRetryNow(failure,automatic:true,now:Date()) else {cliPrint("Automatic retry is no longer eligible.");return}
@@ -621,8 +621,17 @@ struct AutoCheckCommand {
     /// Target of an active Apple declarative (DDM) software-update enforcement
     /// that this Mac has not reached yet. A stale declaration for a version
     /// already installed does not make PUSH step aside.
-    private func detectDDMVersion() -> String? {
-        ddmPendingTarget(running: currentMacOSVersion())
+    private func detectDDMVersion(config: CLIConfig) -> String? {
+        let decision = ddmStepAside(running: currentMacOSVersion(), graceDays: config.ddm.graceDays)
+        let stamp = ISO8601DateFormatter()
+        for item in decision.expired {
+            cliLog("[DDM] Declaration for macOS \(item.version) had deadline \(item.deadline.map { stamp.string(from: $0) } ?? "?") and the \(config.ddm.graceDays)-day grace has passed; PUSH resumes managing this update")
+        }
+        for item in decision.undated {
+            cliLog("[DDM] Declaration for macOS \(item.version) has no parseable TargetLocalDateTime (\(item.rawDeadline ?? "missing")); stepping aside without a cutoff")
+        }
+        if let target = decision.target { cliLog("[DDM] Active declaration for macOS \(target); PUSH steps aside") }
+        return decision.target
     }
 
     private func sendWebhook(config: CLIConfig, update: DetectedUpdate, deadline: String) {
@@ -682,41 +691,142 @@ let ddmSoftwareUpdateStatePaths = [
     "/Library/Updates/declarative/softwareupdate.plist",
 ]
 
-/// Highest valid TargetOSVersion anywhere in a DDM state property list,
-/// including nested dictionaries, arrays and embedded property-list data.
-func ddmTargetVersion(plist data: Data) -> String? {
+/// One software-update declaration found in DDM state: its TargetOSVersion and,
+/// when the same dictionary carries one, its TargetLocalDateTime enforcement
+/// deadline (local wall-clock time, as Apple's declaration defines it).
+struct DDMDeclarationInfo: Equatable {
+    let version: String
+    let deadline: Date?
+    /// The raw deadline value, kept for logging when it could not be parsed.
+    let rawDeadline: String?
+}
+
+/// Parses a DDM TargetLocalDateTime. Apple's declaration uses a local time
+/// without a zone ("2026-12-20T17:00:00"); a value with a zone or fractional
+/// seconds, or a plist date, is accepted too. Anything else is nil.
+func ddmParseDeadline(_ value: Any?, timeZone: TimeZone = .current) -> Date? {
+    if let date = value as? Date { return date }
+    guard let raw = value as? String else { return nil }
+    let text = raw.trimmingCharacters(in: .whitespaces)
+    guard !text.isEmpty, text.count <= 64 else { return nil }
+    let local = DateFormatter()
+    local.locale = Locale(identifier: "en_US_POSIX")
+    local.calendar = Calendar(identifier: .gregorian)
+    local.timeZone = timeZone
+    for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss"] {
+        local.dateFormat = format
+        if let date = local.date(from: text) { return date }
+    }
+    let iso = ISO8601DateFormatter()
+    if let date = iso.date(from: text) { return date }
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return iso.date(from: text)
+}
+
+/// Every valid TargetOSVersion anywhere in a DDM state property list (nested
+/// dictionaries, arrays, embedded property-list data, and embedded
+/// NSKeyedArchiver archives made only of Foundation collection/value classes),
+/// each paired with the TargetLocalDateTime of the same declaration.
+///
+/// Limitation: an NSKeyedArchiver archive that contains Apple-private classes
+/// cannot be decoded with secure coding and is skipped (it then contributes no
+/// declaration, so PUSH does not step aside for it).
+func ddmDeclarations(plist data: Data) -> [DDMDeclarationInfo] {
     guard data.count <= 4_194_304,
-          let root = try? PropertyListSerialization.propertyList(from: data, format: nil) else { return nil }
-    var found: [String] = []
-    func walk(_ value: Any, depth: Int) {
-        guard depth < 16 else { return }
+          let root = try? PropertyListSerialization.propertyList(from: data, format: nil) else { return [] }
+    var found: [DDMDeclarationInfo] = []
+    func walk(_ value: Any, depth: Int, source: Data? = nil) {
+        guard depth < 16, found.count < 256 else { return }
         if let dict = value as? [String: Any] {
-            for (key, item) in dict {
-                if key == "TargetOSVersion", let text = item as? String,
-                   numericOSVersion(text.trimmingCharacters(in: .whitespaces)) != nil {
-                    found.append(text.trimmingCharacters(in: .whitespaces))
-                } else { walk(item, depth: depth + 1) }
+            if (dict["$archiver"] as? String) == "NSKeyedArchiver" {
+                // Decode from the original bytes; the parsed form holds
+                // archiver UIDs that cannot be walked directly.
+                if let source, let decoded = ddmUnarchive(source) { walk(decoded, depth: depth + 1) }
+                return
+            }
+            if let text = dict["TargetOSVersion"] as? String {
+                let version = text.trimmingCharacters(in: .whitespaces)
+                if numericOSVersion(version) != nil {
+                    let rawDate = dict["TargetLocalDateTime"]
+                    let rawText = (rawDate as? String) ?? (rawDate as? Date).map { ISO8601DateFormatter().string(from: $0) }
+                    found.append(DDMDeclarationInfo(version: version, deadline: ddmParseDeadline(rawDate), rawDeadline: rawText))
+                }
+            }
+            for (key, item) in dict where key != "TargetOSVersion" && key != "TargetLocalDateTime" {
+                walk(item, depth: depth + 1)
             }
         } else if let list = value as? [Any] {
             for item in list { walk(item, depth: depth + 1) }
         } else if let nested = value as? Data, nested.count <= 1_048_576,
                   let inner = try? PropertyListSerialization.propertyList(from: nested, format: nil) {
-            walk(inner, depth: depth + 1)
+            walk(inner, depth: depth + 1, source: nested)
         }
     }
-    walk(root, depth: 0)
-    return found.max { !versionGTE($0, $1) }
+    walk(root, depth: 0, source: data)
+    return found
 }
 
-/// DDM target that is newer than the running macOS, read only from root-owned
-/// regular files (no symlinks).
-func ddmPendingTarget(running: String, paths: [String] = ddmSoftwareUpdateStatePaths,
-                      read: (String) -> Data? = { OwnedFileRead.read($0, ownerUID: 0, maxBytes: 4_194_304) }) -> String? {
+/// Securely decodes an embedded keyed archive that holds only Foundation
+/// dictionaries, arrays, strings, numbers, dates and data. Returns nil (never
+/// throws) for anything else, including archives with private classes.
+private func ddmUnarchive(_ bytes: Data) -> Any? {
+    guard bytes.count <= 4_194_304 else { return nil }
+    let allowed: [AnyClass] = [NSDictionary.self, NSArray.self, NSString.self, NSNumber.self, NSDate.self, NSData.self]
+    return try? NSKeyedUnarchiver.unarchivedObject(ofClasses: allowed, from: bytes)
+}
+
+/// Highest valid TargetOSVersion anywhere in a DDM state property list.
+func ddmTargetVersion(plist data: Data) -> String? {
+    ddmDeclarations(plist: data).map(\.version).max { !versionGTE($0, $1) }
+}
+
+/// Whether PUSH should step aside for Apple declarative software-update
+/// enforcement, and why.
+struct DDMStepAsideDecision: Equatable {
+    /// Highest pending target still inside its deadline + grace (or undated).
+    var target: String?
+    /// Pending declarations whose deadline + grace has passed: PUSH resumes.
+    var expired: [DDMDeclarationInfo] = []
+    /// Pending declarations without a parseable deadline (old behaviour: step aside).
+    var undated: [DDMDeclarationInfo] = []
+}
+
+/// Decides the DDM step-aside from root-owned regular files (no symlinks).
+/// A declaration counts while the Mac is below its target AND now is on or
+/// before its TargetLocalDateTime + graceDays; a declaration with no parseable
+/// deadline keeps the earlier behaviour (step aside) and is reported so it can
+/// be logged. The first path holding any pending declaration decides.
+func ddmStepAside(running: String, now: Date = Date(), graceDays: Int,
+                  paths: [String] = ddmSoftwareUpdateStatePaths,
+                  read: (String) -> Data? = { OwnedFileRead.read($0, ownerUID: 0, maxBytes: 4_194_304) }) -> DDMStepAsideDecision {
+    let grace = TimeInterval(max(0, min(graceDays, 365))) * 86_400
     for path in paths {
-        guard let data = read(path), let target = ddmTargetVersion(plist: data) else { continue }
-        if !versionGTE(running, target) { return target }
+        guard let data = read(path) else { continue }
+        let pending = ddmDeclarations(plist: data).filter { !versionGTE(running, $0.version) }
+        guard !pending.isEmpty else { continue }
+        var decision = DDMStepAsideDecision()
+        var active: [String] = []
+        for item in pending {
+            if let deadline = item.deadline {
+                if now <= deadline.addingTimeInterval(grace) { active.append(item.version) }
+                else { decision.expired.append(item) }
+            } else {
+                decision.undated.append(item)
+                active.append(item.version)
+            }
+        }
+        decision.target = active.max { !versionGTE($0, $1) }
+        return decision
     }
-    return nil
+    return DDMStepAsideDecision()
+}
+
+/// DDM target that is newer than the running macOS and still inside its
+/// deadline + grace.
+func ddmPendingTarget(running: String, now: Date = Date(), graceDays: Int = CLIDDMConfig().graceDays,
+                      paths: [String] = ddmSoftwareUpdateStatePaths,
+                      read: (String) -> Data? = { OwnedFileRead.read($0, ownerUID: 0, maxBytes: 4_194_304) }) -> String? {
+    ddmStepAside(running: running, now: now, graceDays: graceDays, paths: paths, read: read).target
 }
 
 // MARK: - CLIConfig YAML serializer (minimal, only fields we need to update)

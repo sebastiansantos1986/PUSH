@@ -205,6 +205,10 @@ struct CLIScheduleConfig: Codable {
 
 struct CLIDDMConfig: Codable {
     var enabled: Bool = true
+    /// Days after a DDM declaration's TargetLocalDateTime during which PUSH
+    /// still steps aside. After that, a declaration the Mac never satisfied is
+    /// treated as stale or failing and PUSH resumes. Clamped to 0...365.
+    var graceDays: Int = 3
 }
 
 /// Uptime monitoring — prompts the user to restart if their Mac has been
@@ -677,6 +681,7 @@ extension CLIConfig {
 
         if let d = root["ddm"] as? [String: Any] {
             c.ddm.enabled = boo(d, "enabled", true)
+            c.ddm.graceDays = min(365, max(0, int(d, "graceDays", 3)))
         }
 
         if let u = root["uptime"] as? [String: Any] {

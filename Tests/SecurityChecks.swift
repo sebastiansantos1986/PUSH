@@ -549,6 +549,38 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     check(ddmPendingTarget(running: "26.2", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == nil, "a stale DDM declaration for an installed version does not silence PUSH")
     check(ddmPendingTarget(running: "26.1", paths: ["/missing"], read: { ddmFiles[$0] }) == nil, "no DDM state means no step-aside")
 
+    // DDM cutoff: step aside only until TargetLocalDateTime + ddm.graceDays.
+    let ddmNow = ddmParseDeadline("2026-12-14T12:00:00")!
+    let ddmCurrent = plistData(["SUCorePersistedStatePolicyFields": ["Declarations": [
+        "com.example.su.current": ["TargetOSVersion": "26.2", "TargetLocalDateTime": "2026-12-12T17:00:00"]]]])
+    let currentDecision = ddmStepAside(running: "26.1", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in ddmCurrent })
+    check(currentDecision.target == "26.2" && currentDecision.expired.isEmpty, "PUSH steps aside for a DDM declaration still inside deadline + grace")
+    let pastGrace = ddmStepAside(running: "26.1", now: ddmNow, graceDays: 1, paths: ["/p"], read: { _ in ddmCurrent })
+    check(pastGrace.target == nil && pastGrace.expired.map(\.version) == ["26.2"], "PUSH resumes once a DDM deadline + grace has passed")
+    check(ddmPendingTarget(running: "26.1", now: ddmNow, graceDays: 0, paths: ["/p"], read: { _ in ddmCurrent }) == nil, "zero grace resumes right after the DDM deadline")
+    let ddmUndated = plistData(["Declarations": [["TargetOSVersion": "26.2"], ["TargetOSVersion": "26.3", "TargetLocalDateTime": "not a date"]]])
+    let undatedDecision = ddmStepAside(running: "26.1", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in ddmUndated })
+    check(undatedDecision.target == "26.3" && undatedDecision.undated.count == 2, "a declaration without a parseable deadline keeps the step-aside and is reported for logging")
+    let ddmMixed = plistData(["SUCorePersistedStatePolicyFields": ["Declarations": [
+        "com.example.su.old": ["TargetOSVersion": "26.3", "TargetLocalDateTime": "2026-11-01T09:00:00"],
+        "com.example.su.new": ["TargetOSVersion": "26.2", "TargetLocalDateTime": "2026-12-20T09:00:00"],
+        "com.example.su.done": ["TargetOSVersion": "26.0", "TargetLocalDateTime": "2026-12-30T09:00:00"]]]])
+    let mixedDecision = ddmStepAside(running: "26.1", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in ddmMixed })
+    check(mixedDecision.target == "26.2" && mixedDecision.expired.map(\.version) == ["26.3"],
+          "with several declarations only unexpired pending ones count; installed targets are ignored")
+    let allExpired = plistData(["Declarations": [["TargetOSVersion": "26.2", "TargetLocalDateTime": "2026-10-01T09:00:00"], ["TargetOSVersion": "26.3", "TargetLocalDateTime": "2026-11-01T09:00:00"]]])
+    check(ddmStepAside(running: "26.1", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in allExpired }).target == nil, "a stale or failing DDM declaration cannot silence PUSH forever")
+    check(ddmParseDeadline("2026-12-20T17:00:00Z") != nil && ddmParseDeadline("") == nil && ddmParseDeadline("tomorrow") == nil, "DDM deadlines parse local and zoned ISO forms and reject junk")
+    if let archived = try? NSKeyedArchiver.archivedData(withRootObject: ["Declarations": [["TargetOSVersion": "26.2", "TargetLocalDateTime": "2026-12-20T09:00:00"]]] as NSDictionary, requiringSecureCoding: true) {
+        let wrapped = plistData(["SUCorePersistedStatePolicyFields": archived])
+        let archivedDecision = ddmStepAside(running: "26.1", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in wrapped })
+        check(archivedDecision.target == "26.2", "DDM declarations stored as NSKeyedArchiver data are read")
+    } else {
+        check(false, "fixture keyed archive could be created")
+    }
+    check(CLIConfig.parse(yaml: "ddm:\n  graceDays: 9\n").ddm.graceDays == 9 && CLIConfig.parse(yaml: "ddm:\n  enabled: true\n").ddm.graceDays == 3
+          && CLIConfig.parse(yaml: "ddm:\n  graceDays: 9999\n").ddm.graceDays == 365, "ddm.graceDays parses with a default of 3 and a ceiling")
+
     // Background "non-system" installs must never pick restart/shutdown/macOS items.
     let quietListing = """
     Software Update Tool

@@ -84,7 +84,8 @@ let configGroups: [ConfigGroup] = [
         .init("auto.minorMaxDeferrals","Minor update deferrals",.number(0...100),"5"),
         .init("auto.majorMaxDeferrals","Major upgrade deferrals",.number(0...100),"7"),
         .init("auto.autoInstallNonSystemUpdates","Install non-system updates automatically",.boolean,"false"),
-        .init("ddm.enabled","Step aside when DDM manages the update",.boolean,"true")]),
+        .init("ddm.enabled","Step aside when DDM manages the update",.boolean,"true"),
+        .init("ddm.graceDays","Resume after a missed DDM deadline · days",.number(0...365),"3","PUSH steps aside for an Apple declarative update only until its deadline plus this many days. After that a declaration the Mac never met is treated as stale and PUSH resumes.")]),
     .init(id:"schedule", title:"Hours & interruptions", subtitle:"Respect working hours, calls, and screen sharing.", icon:"calendar.badge.clock", fields:[
         .init("schedule.respectAlertWindow","Restrict reminders to working hours",.boolean,"false"),
         .init("schedule.alertStartHour","Start hour · local time",.number(0...23),"8"),
