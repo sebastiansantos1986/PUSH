@@ -71,6 +71,7 @@ GitHub → repository **Settings → Environments → New environment** → name
 
 - **Required reviewers**: add yourself (`sebastiansantos1986`). Leave **Prevent self-review** off, otherwise you can't approve your own runs.
 - **Deployment branches and tags**: choose **Selected branches and tags** and add the branch `main` and the tag pattern `v*`. (While you test before merging, also add `feat/signed-release`; remove it afterwards.)
+- **Who may create release tags**: in **Settings → Rules → Rulesets → New tag ruleset**, target tags matching `v*`, enable **Restrict creations**, **Restrict updates** and **Restrict deletions**, and add only yourself to the bypass list. Otherwise anyone with write access could push a `v*` tag from any commit and request a signed build (your approval on the `release` environment is still required, but this closes the gap).
 - Optional: **Wait timer** 0.
 
 ## 4. Add the secrets and the variable
