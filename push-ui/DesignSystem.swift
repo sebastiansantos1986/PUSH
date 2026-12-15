@@ -810,8 +810,10 @@ enum InstalledAppIconLoader {
         return NSWorkspace.shared.icon(forFile: path)
     }
     static func icon(for notice: AppUpdateNotice) -> NSImage? {
+        // Older built-in apps have a known bundle ID; any other catalog app is
+        // found by its display name in /Applications (names never contain "/").
         let app = ApprovedApp.catalog.first { $0.id == notice.id }
-        return icon(bundleID: app?.bundleID, fileName: app?.filename)
+        return icon(bundleID: app?.bundleID, fileName: app?.filename ?? (notice.name + ".app"))
     }
 }
 
