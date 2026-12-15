@@ -1,0 +1,11 @@
+{
+  "tag_name": "v1.8.2",
+  "name": "Acme Notes 1.8.2 (fixture)",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {"name": "AcmeNotes-1.8.2-universal.dmg", "size": 104857600, "browser_download_url": "https://downloads.acme.example/notes/AcmeNotes-1.8.2-universal.dmg"},
+    {"name": "AcmeNotes-1.8.2-universal.dmg.blockmap", "size": 2048, "browser_download_url": "https://downloads.acme.example/notes/AcmeNotes-1.8.2-universal.dmg.blockmap"},
+    {"name": "AcmeNotes-Setup-1.8.2.exe", "size": 90000000, "browser_download_url": "https://downloads.acme.example/notes/AcmeNotes-Setup-1.8.2.exe"}
+  ]
+}

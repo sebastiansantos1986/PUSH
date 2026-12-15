@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture only: fictitious Acme package component. -->
+<pkg-info format-version="2" identifier="com.acme.widget.pkg" version="2.5.0" install-location="/Applications" auth="root">
+    <payload numberOfFiles="120" installKBytes="40960"/>
+    <bundle-version>
+        <bundle id="com.acme.widget.helper" CFBundleShortVersionString="1.0" CFBundleVersion="10" path="./Acme Widget.app/Contents/Library/Helper.app"/>
+        <bundle id="com.acme.widget" CFBundleShortVersionString="2.5.0" CFBundleVersion="250" path="./Acme Widget.app"/>
+    </bundle-version>
+</pkg-info>
