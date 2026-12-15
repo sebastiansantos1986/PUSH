@@ -911,11 +911,11 @@ struct UpdateGuidance:View {
     var symbol="powerplug.fill"
     var body:some View {
         HStack(alignment:.top,spacing:10){
-            Image(systemName:symbol).font(.system(size:13,weight:.medium)).padding(.top,2)
+            Image(systemName:symbol).font(.system(size:13,weight:.medium)).padding(.top,2).accessibilityHidden(true)
             Text(text).font(.system(size:12)).fixedSize(horizontal:false,vertical:true).lineSpacing(3)
             Spacer(minLength:0)
-        }.foregroundStyle(.secondary).padding(14)
+        }.pushSecondary().padding(14)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
+            .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12,style:.continuous))
     }
 }
