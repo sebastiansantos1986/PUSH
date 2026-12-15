@@ -70,6 +70,9 @@ enum PushExitCode: Int32 {
     case powerTimeout    = 4   // Power preflight timed out — no charger connected
     case toastTimeout    = 5   // Toast closed after its configured timeout
     case contactSupport  = 6   // Support link opened by an explicit click
+    case quitAndUpdate   = 8   // App prompt: Quit & update chosen and the app quit gracefully
+    case remindSoon      = 9   // App prompt: "In 5 minutes"
+    case quitTimedOut    = 10  // App prompt: Quit & update chosen; the app did not quit within 30 s
     case error           = 99
 }
 
@@ -92,6 +95,8 @@ class UIContext: ObservableObject {
 
     var entraNotice = EntraNotice.preview()
     var appUpdates: [AppUpdateNotice] = AppUpdateNotice.examples
+    /// Grouped prompt, single-app "needs to close" prompt, or a completion toast.
+    var appPromptMode: AppPromptMode = .prompt
     var diskAvailableGB: Double = 8.5
     var diskRequiredGB:  Double = 25.0
     var errorMessage:    String = "An unexpected error occurred."

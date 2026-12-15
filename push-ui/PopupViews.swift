@@ -1130,9 +1130,33 @@ struct RebootForceView: View {
 // MARK: - Grouped application update toast
 // Developer: Sebastian Santos
 // Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+// One window, four modes (AppPromptMode): the grouped prompt, the single-app
+// "needs to close" prompt, and the completion toasts after an update.
 struct AppUpdatesToast: View {
     @EnvironmentObject var ctx: UIContext
+    @ViewBuilder var body: some View {
+        switch ctx.appPromptMode {
+        case .prompt: AppUpdatesPromptCard()
+        case .quit: AppQuitPromptCard()
+        case .done, .doneQuiet: AppUpdatedToastCard(quiet: ctx.appPromptMode == .doneQuiet)
+        }
+    }
+}
+
+struct AppUpdatesPromptCard: View {
+    @EnvironmentObject var ctx: UIContext
     private var accent: Color { ctx.config.pushPrimary }
+    private var openCount: Int { ctx.appUpdates.filter { $0.isOpen }.count }
+    private var primaryTitle: String? { AppUpdatePromptPolicy.primaryTitle(total: ctx.appUpdates.count, open: openCount) }
+    private var subtitle: String {
+        let count = ctx.appUpdates.count
+        return (count == 1 ? "1 approved app" : "\(count) approved apps") + " · save your work"
+    }
+    private var footnote: String {
+        if openCount == 0 { return "PUSH updates only after you choose \(primaryTitle ?? "Update"). Nothing is installed if you choose Later." }
+        if primaryTitle == nil { return "Quit these apps when you're ready. PUSH never force-quits apps and updates them once they're closed." }
+        return "Apps marked Open stay as they are. PUSH updates the closed apps now and never force-quits an app."
+    }
     var body: some View {
         ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
                   cornerRadius: 16,
@@ -1148,7 +1172,7 @@ struct AppUpdatesToast: View {
                     ToastSourceLine(appName: PushBrand.appName(ctx.config))
                     Text("App updates available").font(.system(size: 14, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text("\(ctx.appUpdates.count) approved apps · save your work")
+                    Text(subtitle)
                         .font(.system(size: 12)).pushSecondary()
                 }
                 Spacer(minLength: 4)
@@ -1164,12 +1188,157 @@ struct AppUpdatesToast: View {
                     AppUpdateRow(app: app, tint: accent)
                 }
             }
-            Text("Close open apps when you're ready. PUSH updates closed apps and leaves your work open.")
+            Text(footnote)
                 .font(.system(size: 12)).pushSecondary().pushWrap()
             HStack(spacing: 10) {
                 Button("Later") { ctx.exit(.defer_) }.buttonStyle(PushToastSecondaryStyle())
-                Button("Update Closed Apps") { ctx.exit(.install) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                if let primaryTitle {
+                    Button(primaryTitle) { ctx.exit(.install) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
             }
+        }
+    }
+}
+
+/// One approved app has an update and is open. "Quit & update" asks the app to quit
+/// the normal way (NSRunningApplication.terminate, like Quit in its menu) and waits up
+/// to 30 seconds. It never force-quits: an app that keeps running (for example while it
+/// asks to save) is left open and push-cli installs nothing.
+struct AppQuitPromptCard: View {
+    @EnvironmentObject var ctx: UIContext
+    @State private var quitting = false
+    @State private var stillOpen = false
+    @State private var waited: TimeInterval = 0
+    private var accent: Color { ctx.config.pushPrimary }
+    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    private var app: AppUpdateNotice? { ctx.appUpdates.first }
+
+    private func runningCopies() -> [NSRunningApplication] {
+        guard let bundleID = app?.bundleID, !bundleID.isEmpty else { return [] }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+    }
+
+    private func quitAndUpdate() {
+        if ctx.isManualTest { ctx.exit(.quitAndUpdate); return }
+        let copies = runningCopies()
+        if copies.isEmpty { ctx.exit(.quitAndUpdate); return }
+        quitting = true
+        waited = 0
+        for copy in copies { _ = copy.terminate() }   // graceful only; never forceTerminate()
+    }
+
+    var body: some View {
+        ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
+                  cornerRadius: 16,
+                  surface: ctx.panelSurface,
+                  accessibilityName: "Application update") {
+            HStack(alignment: .top, spacing: 12) {
+                if let app {
+                    InstalledAppIcon(notice: app, size: PushMetrics.toastIcon)
+                } else {
+                    IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
+                    Text(AppUpdateWording.quitTitle(app?.name ?? "This app"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .pushWrap()
+                        .accessibilityAddTraits(.isHeader)
+                    Text(AppUpdateWording.quitDetail(app?.name ?? "the app"))
+                        .font(.system(size: 12)).pushSecondary().pushWrap()
+                }
+                Spacer(minLength: 4)
+                if !quitting {
+                    PanelCloseButton(label: "Dismiss app update") { ctx.exit(.dismiss) }
+                        .padding(.top, -10)
+                        .padding(.trailing, -10)
+                }
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · No app will quit and nothing will be updated.", symbol: "eye", tone: .blue)
+            }
+            if let app {
+                AppUpdateRow(app: app, tint: accent)
+            }
+            if stillOpen {
+                NoticeLine(text: AppUpdateWording.quitTimedOut(app?.name ?? "The app"), symbol: "exclamationmark.triangle.fill", tone: .amber)
+                HStack(spacing: 10) {
+                    Button("OK") { ctx.exit(.quitTimedOut) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
+            } else if quitting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Asking \(app?.name ?? "the app") to quit… save any open work if it asks.")
+                        .font(.system(size: 12)).pushSecondary().pushWrap()
+                }
+            } else {
+                Text("Save your work first. PUSH never force-quits apps.")
+                    .font(.system(size: 12)).pushSecondary().pushWrap()
+                HStack(spacing: 10) {
+                    Button("In 5 minutes") { ctx.exit(.remindSoon) }.buttonStyle(PushToastSecondaryStyle())
+                    Button("Quit & update") { quitAndUpdate() }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
+            }
+        }
+        .onReceive(tick) { _ in
+            guard quitting, !stillOpen else { return }
+            waited += 0.5
+            if runningCopies().isEmpty { ctx.exit(.quitAndUpdate); return }
+            if waited >= AppUpdatePromptPolicy.quitWaitSeconds { stillOpen = true }
+        }
+    }
+}
+
+/// Notification-style toast after an update finished. Closes by itself.
+struct AppUpdatedToastCard: View {
+    @EnvironmentObject var ctx: UIContext
+    let quiet: Bool
+    @State private var secondsLeft = 12
+    @State private var hovering = false
+    @State private var closed = false
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private var title: String {
+        if ctx.appUpdates.count == 1, let only = ctx.appUpdates.first { return AppUpdateWording.doneTitle(only.name, only.target) }
+        return "\(ctx.appUpdates.count) apps updated"
+    }
+    var body: some View {
+        ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
+                  cornerRadius: 16,
+                  surface: ctx.panelSurface,
+                  accessibilityName: "Application updated") {
+            HStack(alignment: .top, spacing: 12) {
+                if ctx.appUpdates.count == 1, let only = ctx.appUpdates.first {
+                    InstalledAppIcon(notice: only, size: PushMetrics.toastIcon, badge: .plain)
+                } else {
+                    IconTile(symbol: "checkmark", tone: .green, size: PushMetrics.toastIcon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
+                    Text(title).font(.system(size: 14, weight: .semibold)).pushWrap()
+                        .accessibilityAddTraits(.isHeader)
+                    if ctx.appUpdates.count > 1 {
+                        ForEach(ctx.appUpdates) { app in
+                            Text(AppUpdateWording.doneTitle(app.name, app.target)).font(.system(size: 12)).pushSecondary().lineLimit(1)
+                        }
+                    }
+                    if quiet {
+                        Text(AppUpdateWording.doneQuietDetail).font(.system(size: 12)).pushSecondary()
+                    }
+                }
+                Spacer(minLength: 4)
+                PanelCloseButton(label: "Dismiss") { closed = true; ctx.exit(.dismiss) }
+                    .padding(.top, -10)
+                    .padding(.trailing, -10)
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · Sample versions. Nothing was updated.", symbol: "eye", tone: .blue)
+            }
+        }
+        .onHover { hovering = $0 }
+        .onReceive(tick) { _ in
+            guard !closed, !hovering else { return }
+            if secondsLeft > 0 { secondsLeft -= 1 }
+            if secondsLeft == 0 { closed = true; ctx.exit(.toastTimeout, automatic: true) }
         }
     }
 }

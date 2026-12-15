@@ -37,6 +37,9 @@ enum NotificationHistoryPolicy {
         case 5:return ("timeout","Toast auto-dismissed")
         case 6:return ("response","Contact IT selected")
         case 7:return ("completed","Recovery countdown reached; this is not a user button choice")
+        case 8:return state == "appUpdates" ? ("response","Quit & update selected; the app quit") : ("failed","Unexpected response for this prompt; no user choice was recorded")
+        case 9:return state == "appUpdates" ? ("response","In 5 minutes selected") : ("failed","Unexpected response for this prompt; no user choice was recorded")
+        case 10:return state == "appUpdates" ? ("response","Quit & update selected; the app did not quit within 30 seconds") : ("failed","Unexpected response for this prompt; no user choice was recorded")
         case 100:return ("timeout","Window appeared; no response before controller timeout")
         default:return ("failed","Prompt process failed; no user choice was recorded")
         }
@@ -83,8 +86,11 @@ struct PopupResultReceipt:Codable {
     let version:Int
     let session:String
     let code:Int32
+    /// 0-7 as before; 8-10 are the app prompts (8 Quit & update, the app quit;
+    /// 9 In 5 minutes; 10 Quit & update chosen but the app did not quit in 30 s); 99 failure.
+    static let allowedCodes:Set<Int32>=[0,1,2,3,4,5,6,7,8,9,10,99]
     static func decode(_ data:Data,session:String)->Int32? {
-        guard data.count<=4096,let value=try? JSONDecoder().decode(Self.self,from:data),value.version==1,value.session==session,([0,1,2,3,4,5,6,7,99] as [Int32]).contains(value.code) else{return nil}
+        guard data.count<=4096,let value=try? JSONDecoder().decode(Self.self,from:data),value.version==1,value.session==session,PopupResultReceipt.allowedCodes.contains(value.code) else{return nil}
         return value.code
     }
 }
@@ -155,7 +161,7 @@ enum ShellWords {
 // return before a window exists; only an acknowledged, valid receipt is a choice.
 enum PopupSessionDecision:Equatable {case wait,finish(Int32)}
 //
-// Controller results (receipts themselves are limited to 0-7 and 99):
+// Controller results (receipts themselves are limited to 0-10 and 99):
 //   99  launch failed; 101 no console session / wrong owner
 //   103 the window was never confirmed visible (including a timeout before
 //       visibility was acknowledged)

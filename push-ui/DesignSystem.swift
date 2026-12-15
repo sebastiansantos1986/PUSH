@@ -813,7 +813,7 @@ enum InstalledAppIconLoader {
         // Older built-in apps have a known bundle ID; any other catalog app is
         // found by its display name in /Applications (names never contain "/").
         let app = ApprovedApp.catalog.first { $0.id == notice.id }
-        return icon(bundleID: app?.bundleID, fileName: app?.filename ?? (notice.name + ".app"))
+        return icon(bundleID: notice.bundleID ?? app?.bundleID, fileName: app?.filename ?? (notice.name + ".app"))
     }
 }
 
@@ -913,6 +913,8 @@ struct AppUpdateRow: View {
                     .accessibilityLabel("Version \(app.installed) to \(app.target)")
                 if status == .failed {
                     Chip(text: "Still on \(app.installed)", symbol: "exclamationmark.triangle.fill", tone: .amber)
+                } else if status == .available && app.isOpen {
+                    Chip(text: AppUpdateWording.openLabel, symbol: "macwindow", tone: .amber)
                 } else if status == .available, let deadlineChip {
                     deadlineChip
                 }

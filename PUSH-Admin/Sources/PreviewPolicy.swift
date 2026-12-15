@@ -30,6 +30,9 @@ func previewButtonTitle(state: String, code: Int32) -> String {
     case 4: return "Power wait timed out"
     case 5: return "Toast auto-dismissed"
     case 6: return "Contact IT"
+    case 8: return "Quit & update"
+    case 9: return "In 5 minutes"
+    case 10: return "App did not quit"
     default: return "Response \(code)"
     }
 }

@@ -63,6 +63,10 @@ struct PopupCommand {
             cmd += " --background-opacity " + String(percent)
         }
 
+        if state == "appUpdates", let text = argValue("--apps-mode",in:args) {
+            guard let mode = AppPromptMode.from(text) else { cliError("App prompt mode must be one of: " + AppPromptMode.allCases.map(\.rawValue).joined(separator:", ")); return }
+            cmd += " --apps-mode " + mode.rawValue
+        }
         if state == "entraRegistration", let text = argValue("--entra-stage",in:args) {
             guard let stage = Int(text), (1...4).contains(stage) else { cliError("Entra preview stage must be 1–4."); return }
             cmd += " --entra-stage " + String(stage)
@@ -92,7 +96,7 @@ struct PopupCommand {
             cliSuccess("User scheduled a reminder for \(date)")
         } else if exitCode == 0 { cliSuccess(message) }
         else if exitCode == 5 && state != "toast" { cliError(message) }
-        else if [1, 2, 3, 4, 5, 6, 7].contains(exitCode) { cliPrint(message) }
+        else if [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].contains(exitCode) { cliPrint(message) }
         else { cliError(message) }
     }
 }

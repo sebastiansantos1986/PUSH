@@ -66,6 +66,10 @@ EXIT CODES
   1   Remind Me Later / defer
   2   Dismissed / skipped
   4   Power preflight timed out
+  5   Toast closed after its timeout
+  8   App prompt: Quit & update chosen and the app quit (graceful quit only)
+  9   App prompt: In 5 minutes
+  10  App prompt: Quit & update chosen but the app did not quit within 30 s
   99  Error
 """)
     popupUIExit(0)
@@ -126,8 +130,19 @@ if state == .entraRegistration {
     else { popupUIExit(PushExitCode.error.rawValue) }
 }
 if state == .appUpdates {
+    if let raw = argVal("--apps-mode") {
+        guard let mode = AppPromptMode.from(raw) else { popupUIExit(PushExitCode.error.rawValue) }
+        context.appPromptMode = mode
+    }
     if let payload = argVal("--apps-payload"), let notices = AppUpdateNotice.decodePayload(payload) { context.appUpdates = notices }
     else if !context.isManualTest { popupUIExit(PushExitCode.error.rawValue) }
+    if context.isManualTest && argVal("--apps-payload") == nil {
+        // Previews: the quit prompt shows one open sample app; completion toasts one sample.
+        if context.appPromptMode == .quit, var sample = AppUpdateNotice.examples.first(where: { $0.isOpen }) { sample.bundleID = nil; context.appUpdates = [sample] }
+        if context.appPromptMode == .done || context.appPromptMode == .doneQuiet { context.appUpdates = Array(AppUpdateNotice.examples.prefix(1)) }
+    }
+    // The single-app prompt is only for exactly one app that is open.
+    if context.appPromptMode == .quit && (context.appUpdates.count != 1 || !context.appUpdates[0].isOpen) { popupUIExit(PushExitCode.error.rawValue) }
 }
 
 if args.contains("--quick-restart")      { context.quickRestart     = true }
