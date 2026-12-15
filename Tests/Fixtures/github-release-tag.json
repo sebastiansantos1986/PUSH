@@ -1,0 +1,11 @@
+{
+  "tag_name": "release-3.6.7",
+  "name": "Acme Desktop 3.6.7 (fixture)",
+  "draft": false,
+  "prerelease": false,
+  "html_url": "https://downloads.acme.example/desktop/releases/3.6.7",
+  "assets": [
+    {"name": "AcmeDesktop-arm64.zip", "size": 157286400, "browser_download_url": "https://downloads.acme.example/desktop/3.6.7/AcmeDesktop-arm64.zip"}
+  ],
+  "body": "Fixed: sample notes for a fake Acme release."
+}

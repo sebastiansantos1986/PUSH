@@ -159,6 +159,70 @@ func runAppPromptChecks(fixtures: URL, _ check: (Bool, String) -> Void) {
     check(AppVersionFeeds.marketingVersion(fromTitle: "Acme Writer Update 16.89 (24091630)") == "16.89", "MAU title without a patch number")
     check(AppVersionFeeds.marketingVersion(fromTitle: "Acme Writer Update") == nil && AppVersionFeeds.marketingVersion(fromTitle: "16.1 (x)") == nil, "MAU titles without a version are refused")
     check(AppVersionFeedFormat.edgeProducts.legacyID == nil && AppVersionFeedFormat.chromeVersionHistory.legacyID == "chrome", "new formats do not reuse the legacy parser")
+    check([AppVersionFeedFormat.microsoftAutoUpdateVersion, .githubReleaseTag, .downloadRedirect].allSatisfy { $0.legacyID == nil }, "the newest formats have no legacy parser either")
+
+    // MAU manifest whose Update Version is the app's own version (new Teams style).
+    if let data = try? Data(contentsOf: fixtures.appendingPathComponent("mau-acme-chat.xml")) {
+        check(AppVersionFeeds.microsoftAutoUpdateVersion(data, osVersion: "15.1") == AppBundleVersion(short: "26334.2006.5488.1498", build: nil),
+              "MAU Update Version: newest update this macOS can run; deltas agree, malformed versions are ignored")
+        check(AppVersionFeeds.microsoftAutoUpdateVersion(data, osVersion: "27.1")?.short == "26340.100.1.1", "MAU Update Version: a newer macOS sees the newer update")
+        check(AppVersionFeeds.microsoftAutoUpdate(data, osVersion: "15.1") == nil, "a title without a version is not read as a marketing version")
+    } else { check(false, "MAU Update Version fixture reads") }
+    check(AppVersionFeeds.microsoftAutoUpdateVersion(Data("<plist><dict/></plist>".utf8), osVersion: "15.1") == nil, "MAU Update Version: unexpected XML gives no version")
+    check(AppVersionFeeds.microsoftAutoUpdateVersion(Data(repeating: 32, count: AppVersionFeeds.maxBytes + 1), osVersion: "15.1") == nil, "MAU Update Version: oversized documents are refused")
+
+    // GitHub releases API tag.
+    if let data = try? Data(contentsOf: fixtures.appendingPathComponent("github-release-tag.json")) {
+        check(AppVersionFeeds.githubReleaseTag(data) == AppBundleVersion(short: "3.6.7", build: nil), "GitHub tag: release- prefix removed")
+    } else { check(false, "GitHub tag fixture reads") }
+    func tagJSON(_ tag: String, prerelease: Bool = false, draft: Bool = false) -> Data {
+        let text = "{\"tag_name\":\"\(tag)\",\"prerelease\":\(prerelease),\"draft\":\(draft)}"
+        return Data(text.utf8)
+    }
+    check(AppVersionFeeds.githubReleaseTag(tagJSON("v2.4.1"))?.short == "2.4.1" && AppVersionFeeds.githubReleaseTag(tagJSON("2.4"))?.short == "2.4", "GitHub tag: v prefix or a bare version")
+    check(AppVersionFeeds.githubReleaseTag(tagJSON("release-3.6.8-beta1")) == nil, "GitHub tag: beta suffixes are refused")
+    check(AppVersionFeeds.githubReleaseTag(tagJSON("release-3.6.8", prerelease: true)) == nil && AppVersionFeeds.githubReleaseTag(tagJSON("release-3.6.8", draft: true)) == nil,
+          "GitHub tag: pre-releases and drafts are refused")
+    check(AppVersionFeeds.githubReleaseTag(tagJSON("nightly")) == nil && AppVersionFeeds.githubReleaseTag(Data("[]".utf8)) == nil, "GitHub tag: unexpected tags or JSON give no version")
+
+    // Version from the URL a "latest" download redirects to.
+    let latest = "https://downloads.acme.example/client/latest/AcmeMeetIT.pkg"
+    check(AppVersionFeeds.redirectVersion(finalURL: "https://cdn.acme.example/prod/6.3.1.45300/AcmeMeetIT.pkg", requested: latest) == AppBundleVersion(short: "6.3.1", build: "6.3.1.45300"),
+          "redirect: a four-part version gives the marketing version and the full build")
+    check(AppVersionFeeds.redirectVersion(finalURL: "https://cdn.acme.example/releases/2.10.4/Acme.zip", requested: latest) == AppBundleVersion(short: "2.10.4", build: nil),
+          "redirect: a three-part version is the marketing version")
+    check(AppVersionFeeds.redirectVersion(finalURL: latest, requested: latest) == nil, "redirect: no redirect means no version")
+    check(AppVersionFeeds.redirectVersion(finalURL: "http://cdn.acme.example/prod/6.3.1.45300/AcmeMeetIT.pkg", requested: latest) == nil, "redirect: HTTP targets are refused")
+    check(AppVersionFeeds.redirectVersion(finalURL: "https://cdn.acme.example/1.2.3/4.5.6/AcmeMeetIT.pkg", requested: latest) == nil, "redirect: two different versions are ambiguous")
+    check(AppVersionFeeds.redirectVersion(finalURL: "https://cdn.acme.example/prod/6.3.1-beta/AcmeMeetIT.pkg", requested: latest) == nil
+          && AppVersionFeeds.redirectVersion(finalURL: "https://cdn.acme.example/prod/AcmeMeetIT-6.3.1.pkg", requested: latest) == nil,
+          "redirect: only a whole path component that is a plain version counts")
+    check(AppVersionFeeds.isPlainVersion("1.2.3", parts: 3...4) && !AppVersionFeeds.isPlainVersion("1..3", parts: 3...4) && !AppVersionFeeds.isPlainVersion("1.2", parts: 3...4)
+          && !AppVersionFeeds.isPlainVersion("1.2.3.", parts: 2...4) && !AppVersionFeeds.isPlainVersion("\u{0661}.2.3", parts: 3...4), "plain versions are ASCII digits and dots only")
+
+    // A lookup the vendor's download does not serve yet.
+    let day: TimeInterval = 86400, six: TimeInterval = 6 * 3600
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let memory = AppServedMemory(lookedUp: "16.116", served: "16.115.3", fingerprint: "https://cdn.acme.example/writer.pkg|\"abc\"||1024", checkedAt: t0)
+    check(AppNotNewerPolicy.decide(target: "16.116", memory: memory, now: t0.addingTimeInterval(3600), ttl: six) == .hold, "not newer: the same lookup is not offered again within the check interval")
+    check(AppNotNewerPolicy.decide(target: "16.116.0", memory: memory, now: t0.addingTimeInterval(3600), ttl: six) == .hold, "not newer: an equal version spelled differently is the same lookup")
+    check(AppNotNewerPolicy.decide(target: "16.117", memory: memory, now: t0.addingTimeInterval(3600), ttl: six) == .offer, "not newer: a new lookup is offered at once")
+    check(AppNotNewerPolicy.decide(target: "16.116", memory: nil, now: t0, ttl: six) == .offer && AppNotNewerPolicy.decide(target: "", memory: memory, now: t0, ttl: six) == .offer,
+          "not newer: no memory or no looked-up version means offer as before")
+    check(AppNotNewerPolicy.decide(target: "16.116", memory: memory, now: t0.addingTimeInterval(six + 60), ttl: six) == .recheckDownload, "not newer: the download is re-checked after the check interval")
+    check(AppNotNewerPolicy.decide(target: "16.116", memory: memory, now: t0.addingTimeInterval(-day), ttl: six) == .recheckDownload, "not newer: a memory from the future (clock change) does not hold forever")
+    check(AppNotNewerPolicy.downloadUnchanged(memory, currentFingerprint: memory.fingerprint), "not newer: same download fingerprint keeps holding")
+    check(!AppNotNewerPolicy.downloadUnchanged(memory, currentFingerprint: "https://cdn.acme.example/writer.pkg|\"def\"||2048"), "not newer: a changed download is offered")
+    check(!AppNotNewerPolicy.downloadUnchanged(memory, currentFingerprint: nil), "not newer: an unknown fingerprint is offered (at most once per interval)")
+    var blind = memory; blind.fingerprint = nil
+    check(!AppNotNewerPolicy.downloadUnchanged(blind, currentFingerprint: memory.fingerprint), "not newer: no remembered fingerprint cannot prove the download is unchanged")
+    check(AppNotNewerPolicy.detail(memory).contains("16.116") && AppNotNewerPolicy.detail(memory).contains("16.115.3"), "not newer: the detail names both versions")
+    if let encoded = try? JSONEncoder().encode(memory) {
+        check((try? JSONDecoder().decode(AppServedMemory.self, from: encoded)) == memory, "not newer: the memory round-trips through the state file")
+    } else { check(false, "not newer memory encodes") }
+    let githubFeed = "{\"schemaVersion\":1,\"catalogVersion\":\"t\",\"entries\":[{\"id\":\"acme-desktop\",\"name\":\"Acme Desktop\",\"bundleID\":\"com.acme.desktop\",\"installPath\":\"/Applications/Acme Desktop.app\",\"teamID\":\"ACME123456\",\"verified\":true,\"source\":{\"type\":\"latestRedirect\",\"url\":\"https://downloads.acme.example/desktop\",\"versionFeed\":\"https://downloads.acme.example/releases/latest\",\"versionFeedFormat\":\"githubReleaseTag\"},\"packageType\":\"zip\",\"blockingProcesses\":[],\"minimumOS\":\"13.0\"}]}"
+    let offGitHub = try? AppCatalog.decode(Data(githubFeed.utf8))
+    check(offGitHub.map { !AppCatalogValidator.problems($0).isEmpty } == true, "githubReleaseTag lookups must use api.github.com/repos/<owner>/<repo>/releases/latest")
     let feedEntry = "{\"schemaVersion\":1,\"catalogVersion\":\"t\",\"entries\":[{\"id\":\"acme-office\",\"name\":\"Acme Office\",\"bundleID\":\"com.acme.office\",\"installPath\":\"/Applications/Acme Office.app\",\"teamID\":\"ACME123456\",\"verified\":true,\"source\":{\"type\":\"latestRedirect\",\"url\":\"https://downloads.acme.example/office\",\"versionFeed\":\"http://downloads.acme.example/feed.xml\",\"versionFeedFormat\":\"microsoftAutoUpdate\"},\"packageType\":\"pkg\",\"blockingProcesses\":[],\"minimumOS\":\"13.0\"}]}"
     let insecure = try? AppCatalog.decode(Data(feedEntry.utf8))
     check(insecure.map { !AppCatalogValidator.problems($0).isEmpty } == true, "version lookups must be HTTPS")
@@ -176,8 +240,13 @@ func runAppPromptChecks(fixtures: URL, _ check: (Bool, String) -> Void) {
             let feed = byID[id]?.source.versionFeed ?? ""
             check(byID[id]?.source.versionFeedFormat == .microsoftAutoUpdate && feed.hasPrefix("https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409"), id + " uses the MAU production channel")
         }
-        for id in ["zoom", "github-desktop", "microsoft-teams", "microsoft-onedrive"] {
-            check(byID[id]?.source.versionFeed == nil, id + " has no unconfirmed version lookup")
-        }
+        check(byID["microsoft-teams"]?.source.versionFeedFormat == .microsoftAutoUpdateVersion
+              && byID["microsoft-teams"]?.source.versionFeed == "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409TEAMS21.xml",
+              "new Teams uses the MAU production channel (TEAMS21)")
+        check(byID["github-desktop"]?.source.versionFeedFormat == .githubReleaseTag
+              && byID["github-desktop"]?.source.versionFeed == "https://api.github.com/repos/desktop/desktop/releases/latest", "GitHub Desktop uses GitHub's releases API")
+        check(byID["zoom"]?.source.versionFeedFormat == .downloadRedirect && byID["zoom"]?.source.versionFeed == byID["zoom"]?.source.url,
+              "Zoom reads the version from its own latest-download redirect")
+        check(byID["microsoft-onedrive"]?.source.versionFeed == nil, "OneDrive has no unconfirmed version lookup")
     } else { check(false, "shipped catalog decodes for prompt checks") }
 }

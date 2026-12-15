@@ -145,13 +145,23 @@ enum AppVersionFeedFormat: String, Codable, CaseIterable {
     /// A Microsoft AutoUpdate (MAU) production-channel manifest (plist XML) on
     /// officecdnmac.microsoft.com for one Office app (Word, Excel, PowerPoint, Outlook, OneNote).
     case microsoftAutoUpdate
+    /// A MAU production-channel manifest whose "Update Version" is the app's own
+    /// CFBundleShortVersionString (new Microsoft Teams, TEAMS21: 26334.2006.5488.1498).
+    case microsoftAutoUpdateVersion
+    /// GitHub's REST API, GET /repos/{owner}/{repo}/releases/latest: the tag of the
+    /// latest non-draft, non-pre-release ("release-3.6.7", "v3.6.7" or "3.6.7").
+    case githubReleaseTag
+    /// No document: the feed is the vendor's own "latest" download URL. PUSH sends a
+    /// HEAD request and reads the version from one path component of the HTTPS URL it
+    /// finally redirects to (…/prod/6.3.1.45300/Installer.pkg).
+    case downloadRedirect
     /// The formats PUSH parsed before version lookups were added; nil for newer formats.
     var legacyID: String? {
         switch self {
         case .chromeVersionHistory: return "chrome"
         case .mozillaProductDetails: return "firefox"
         case .vscodeReleases: return "vscode"
-        case .edgeProducts, .microsoftAutoUpdate: return nil
+        case .edgeProducts, .microsoftAutoUpdate, .microsoftAutoUpdateVersion, .githubReleaseTag, .downloadRedirect: return nil
         }
     }
 }
@@ -201,6 +211,61 @@ enum AppVersionFeeds {
         return AppBundleVersion(short: short, build: nil)
     }
 
+    /// MAU manifest for an app whose "Update Version" is its marketing version (new
+    /// Teams). The newest update this macOS can run wins; only plain numeric versions
+    /// with three or four parts are accepted. The title is not used.
+    static func microsoftAutoUpdateVersion(_ data: Data, osVersion: String) -> AppBundleVersion? {
+        guard data.count <= maxBytes,
+              let items = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [[String: Any]] else { return nil }
+        let current = AppVersion(osVersion)
+        var best: AppVersion?
+        for item in items {
+            guard let text = item["Update Version"] as? String, isPlainVersion(text, parts: 3...4), let version = AppVersion(text) else { continue }
+            if let minimum = (item["Minimum OS"] as? String).flatMap({ AppVersion($0) }), let current, current < minimum { continue }
+            if best.map({ $0 < version }) ?? true { best = version }
+        }
+        return best.map { AppBundleVersion(short: $0.raw, build: nil) }
+    }
+
+    /// GitHub GET /repos/{owner}/{repo}/releases/latest. Drafts and pre-releases are
+    /// refused; "release-", "v" or "V" before the version is removed.
+    static func githubReleaseTag(_ data: Data) -> AppBundleVersion? {
+        guard data.count <= maxBytes, let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              json["draft"] as? Bool != true, json["prerelease"] as? Bool != true,
+              var tag = json["tag_name"] as? String, tag.count <= 64 else { return nil }
+        for prefix in ["release-", "v", "V"] where tag.hasPrefix(prefix) {
+            tag = String(tag.dropFirst(prefix.count))
+            break
+        }
+        guard isPlainVersion(tag, parts: 2...4), AppVersion(tag) != nil else { return nil }
+        return AppBundleVersion(short: tag, build: nil)
+    }
+
+    /// The version in the HTTPS URL a "latest" download finally redirected to. Exactly
+    /// one path component must be a plain version with three or four parts, and the
+    /// request must really have been redirected. A four-part version such as
+    /// 6.3.1.45300 gives the marketing version 6.3.1 with the full value as the build.
+    static func redirectVersion(finalURL: String, requested: String) -> AppBundleVersion? {
+        guard finalURL != requested, finalURL.count <= 2048, AppPatchGate.isSecureURL(finalURL),
+              let url = URL(string: finalURL) else { return nil }
+        let found = Set(url.pathComponents.filter { isPlainVersion($0, parts: 3...4) })
+        guard found.count == 1, let version = found.first, AppVersion(version) != nil else { return nil }
+        let parts = version.components(separatedBy: ".")
+        guard parts.count == 4 else { return AppBundleVersion(short: version, build: nil) }
+        return AppBundleVersion(short: parts.prefix(3).joined(separator: "."), build: version)
+    }
+
+    /// Digits separated by single dots, with a part count in `parts` (no letters,
+    /// suffixes or leading/trailing dots).
+    static func isPlainVersion(_ text: String, parts: ClosedRange<Int>) -> Bool {
+        guard !text.isEmpty, text.count <= 40 else { return false }
+        let pieces = text.components(separatedBy: ".")
+        guard parts.contains(pieces.count) else { return false }
+        return pieces.allSatisfy { piece in
+            !piece.isEmpty && piece.count <= 9 && piece.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) && $0.isASCII }
+        }
+    }
+
     /// "Microsoft Word Update 16.115.3 (26112915)" -> "16.115.3". nil when the title
     /// does not end in "<version> (<build>)".
     static func marketingVersion(fromTitle title: String) -> String? {
@@ -235,6 +300,53 @@ enum AppPathSharing {
             for entry in ordered where entry.id != keep.id { shadowed.insert(entry.id) }
         }
         return shadowed
+    }
+}
+
+// MARK: - A looked-up version the download does not serve yet
+// Developer: Sebastian Santos
+// Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+//
+// A version lookup can name a release before the vendor's "latest" download serves
+// it (Microsoft publishes the MAU manifest first, for example). The download is then
+// not newer than the installed app. PUSH remembers that, with the download's
+// fingerprint, and stops offering the update until the lookup names another version
+// or the download changes. The download is re-checked (HEAD only) at most once every
+// apps.latestCheckHours.
+struct AppServedMemory: Codable, Equatable {
+    /// The looked-up version the download did not deliver.
+    var lookedUp: String
+    /// The version the download actually served.
+    var served: String
+    /// Final URL and validators of the download (HEAD); nil when the server gave none.
+    var fingerprint: String?
+    var checkedAt: Date
+}
+
+enum AppNotNewerPolicy {
+    enum Decision: Equatable {
+        case offer            // forget the memory: the lookup moved on (or there is none)
+        case hold             // still the same lookup, checked recently: do not offer
+        case recheckDownload  // same lookup, but time to look at the download again
+    }
+
+    static func decide(target: String, memory: AppServedMemory?, now: Date, ttl: TimeInterval) -> Decision {
+        guard let memory, let wanted = AppVersion(target), let remembered = AppVersion(memory.lookedUp), wanted == remembered else { return .offer }
+        // A checkedAt in the future (clock change) counts as due rather than holding forever.
+        if memory.checkedAt <= now.addingTimeInterval(300) && memory.checkedAt.addingTimeInterval(ttl) > now { return .hold }
+        return .recheckDownload
+    }
+
+    /// True only when both fingerprints are known and equal. An unknown fingerprint
+    /// means PUSH cannot tell, so the update is offered again (at most once per ttl).
+    static func downloadUnchanged(_ memory: AppServedMemory, currentFingerprint: String?) -> Bool {
+        guard let current = currentFingerprint, let old = memory.fingerprint, !current.isEmpty else { return false }
+        return current == old
+    }
+
+    static func detail(_ memory: AppServedMemory) -> String {
+        "Latest " + memory.lookedUp + " is not in the vendor's download yet (it still serves " + memory.served
+            + "); PUSH offers it once the download changes"
     }
 }
 
@@ -339,6 +451,10 @@ enum AppCatalogValidator {
             if let value, !value.isEmpty, !AppPatchGate.isSecureURL(value) { p.append("source.\(label) must be an https URL without credentials") }
         }
         if (s.versionFeed == nil) != (s.versionFeedFormat == nil) { p.append("source.versionFeed and source.versionFeedFormat go together") }
+        if s.versionFeedFormat == .githubReleaseTag,
+           !matches(s.versionFeed ?? "", #"^https://api\.github\.com/repos/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/releases/latest$"#) {
+            p.append("source.versionFeed for githubReleaseTag must be https://api.github.com/repos/<owner>/<repo>/releases/latest")
+        }
         switch s.type {
         case .direct, .latestRedirect:
             if (s.url ?? "").isEmpty && ((s.urlArm64 ?? "").isEmpty || (s.urlIntel ?? "").isEmpty) {

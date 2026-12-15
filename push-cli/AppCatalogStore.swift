@@ -335,6 +335,14 @@ enum AppNetwork {
          .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff].contains(error.code)
     }
 
+    /// The HTTPS URL a "latest" download URL finally redirects to, from a HEAD request
+    /// (no body is downloaded). Every redirect must stay on HTTPS.
+    static func finalURL(_ url: String) throws -> String {
+        let response = try SecureTransfer(maxBytes: 1_048_576, destination: nil).run(request(url, method: "HEAD"), timeout: 60)
+        guard let final = response.url?.absoluteString, AppPatchGate.isSecureURL(final) else { throw AppPatchRefusal.insecureURL }
+        return final
+    }
+
     /// A cheap "has the latest file changed?" signal for sources without a version
     /// feed: final URL plus validators from a HEAD request. nil when the server gives
     /// nothing usable (callers then fall back to a periodic download-and-compare).
