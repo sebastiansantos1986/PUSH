@@ -77,7 +77,7 @@ enum DryRunGate {
                 return "would show the restart reminder\(rest.contains("--restart") ? " and restart if the user chooses Restart Now" : "") and record Later as a deferral. No popup, no restart."
             case "defer": return "would record one restart deferral. State unchanged."
             case "reset": return "would clear restart deferrals and the prompt schedule. State unchanged."
-            default: return "would run reboot \(sub). Nothing changed."
+            default: return nil // status/check/help or an unknown subcommand: nothing acts
             }
         case "config":
             if sub == "set" {

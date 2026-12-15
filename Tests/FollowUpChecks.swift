@@ -37,7 +37,7 @@ func runDryRunGateChecks(_ check: (Bool, String) -> Void) {
     for words in selfHandled {
         check(DryRunGate.preview(command: words[0], rest: Array(words.dropFirst()) + ["--dry-run"]) == nil, "commands with their own dry run keep it: push-cli \(words.joined(separator: " "))")
     }
-    let readOnly: [[String]] = [["status"], ["check"], ["report", "--json"], ["config", "show"], ["config", "get", "update.targetVersion"],
+    let readOnly: [[String]] = [["reboot"], ["apps"], ["entra"], ["status"], ["check"], ["report", "--json"], ["config", "show"], ["config", "get", "update.targetVersion"],
                                 ["reboot", "status"], ["reboot", "check"], ["auth", "show"], ["mdm", "check"], ["log", "show"], ["self-update", "--check"],
                                 ["hardware", "check", "--target", "27"], ["apps", "report"], ["entra", "status"], ["wallpaper", "status"]]
     for words in readOnly {
