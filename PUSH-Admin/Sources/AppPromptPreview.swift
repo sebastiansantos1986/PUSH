@@ -51,6 +51,11 @@ enum AppPromptPreviewKind: String, CaseIterable, Identifiable {
             // The grouped prompt shows one open app ("Open — quit to update").
             var apps = base
             if apps.count >= 2 && !apps.contains(where: { $0.isOpen }) { apps[apps.count - 1].open = true }
+            // A running picture needs at least one app to update (a draft that
+            // approves only an open app would otherwise show "Updated 0 of 1" at once).
+            if self == .progressRunning && !apps.contains(where: { !$0.isOpen }) {
+                for index in apps.indices { apps[index].open = false }
+            }
             return apps
         case .quit:
             var only = base.first(where: { $0.isOpen }) ?? base[0]

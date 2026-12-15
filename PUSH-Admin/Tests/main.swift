@@ -202,6 +202,8 @@ check(quitContext.progress.simulated && quitContext.progress.tracker?.rows.count
 check(previewButtonTitle(state:"appUpdates",code:8) == "Quit & update" && previewButtonTitle(state:"appUpdates",code:9) == "In 5 minutes" && previewButtonTitle(state:"appUpdates",code:10) == "App did not quit", "button audit names the app prompt codes 8, 9 and 10")
 let runningNotices = AppPromptPreviewKind.progressRunning.notices(from:AppUpdateNotice.examples)
 check(AppPromptPreviewKind.progressRunning.finishedDocument(for:runningNotices) == nil && AppPromptPreviewKind.progressRunning.showsProgress, "running progress preview is a live simulation, not a fixed picture")
+let openOnlyRunning = AppPromptPreviewKind.progressRunning.notices(from:[AppUpdateNotice.examples[1]])
+check(openOnlyRunning.count == 1 && !openOnlyRunning[0].isOpen, "running progress preview always has an app to update, even when the draft approves only an open app")
 let allDoneKind = AppPromptPreviewKind.progressAllDone
 let allDoneNotices = allDoneKind.notices(from:AppUpdateNotice.examples)
 let allDoneModel = AppProgressModel()
