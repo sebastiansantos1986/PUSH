@@ -640,6 +640,7 @@ private struct PushButtonBody: View {
     let fullWidth: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pushButtonsFill) private var fillsRow
 
     private var isSecondary: Bool {
         if case .secondary = kind { return true }
@@ -669,7 +670,7 @@ private struct PushButtonBody: View {
             .foregroundStyle(label)
             .padding(.vertical, 6)
             .padding(.horizontal, 18)
-            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(maxWidth: (fullWidth || fillsRow) ? .infinity : nil)
             .frame(minWidth: 88, minHeight: PushMetrics.buttonHeight)
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(PushPalette.hairline(scheme), lineWidth: isSecondary ? 1 : 0))
@@ -708,11 +709,23 @@ struct ButtonBar<Leading: View, Trailing: View>: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { leading(); Spacer(minLength: 0); trailing() }
-            VStack(alignment: .trailing, spacing: 8) {
+            // Too wide for one line: the primary action spans the panel, and the
+            // secondary actions share the row under it in equal widths.
+            VStack(spacing: 8) {
                 trailing()
-                HStack(spacing: 10) { Spacer(minLength: 0); leading() }
+                HStack(spacing: 8) { leading() }
             }
+            .environment(\.pushButtonsFill, true)
         }
+    }
+}
+
+private struct PushButtonsFillKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Set by ButtonBar's stacked layout so each button stretches to share its row.
+    var pushButtonsFill: Bool {
+        get { self[PushButtonsFillKey.self] }
+        set { self[PushButtonsFillKey.self] = newValue }
     }
 }
 

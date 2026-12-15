@@ -3,8 +3,8 @@
 # Sample data for previewing the prompt design with push-ui --manual-test.
 # Fake organisation and contact details. Never deploy this file.
 update:
-  targetVersion: "15.7.5"
-  macOSName: "macOS Sequoia"
+  targetVersion: "27.3"
+  macOSName: "macOS"
   releaseType: "minor"
   deadline: "2026-12-18T17:00:00-08:00"
   maxDeferrals: 5
