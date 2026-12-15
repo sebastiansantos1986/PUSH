@@ -357,10 +357,10 @@ extension UIConfig {
         cfg.update.maxDeferrals         = 3
         cfg.update.deadline             = ISO8601DateFormatter()
             .string(from: Date().addingTimeInterval(5 * 86400))
-        cfg.ui.appName                  = "PUSH — Software Update"
-        cfg.ui.orgName                  = "Your Organization"
-        cfg.ui.itContactEmail           = "it@yourorg.com"
-        cfg.ui.itContactPhone           = "1-512-555-0100"
+        cfg.ui.appName                  = "PUSH"
+        cfg.ui.orgName                  = ""          // eyebrow shows "Your IT Team"
+        cfg.ui.itContactEmail           = "help@acme.example"
+        cfg.ui.itContactPhone           = "555-0100"
         cfg.ui.accentColorHex           = "#0A84FF"
         cfg.ui.minorMessage             = "A required macOS security update is available.\n\nThis update includes:\n- Critical security patches\n- Performance improvements\n- Bug fixes for Safari and Mail"
         cfg.preflight.powerCheckTimeoutMinutes = 5
