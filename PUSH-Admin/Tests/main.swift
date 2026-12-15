@@ -185,7 +185,7 @@ entraDraft.edits["entra.policyID"] = "876"; entraDraft.edits["entra.endHour"] = 
 check(!entraDraft.problems.isEmpty, "inverted Entra hours rejected")
 entraDraft.edits["entra.endHour"] = "18"; entraDraft.edits["entra.jamfBinaryPath"] = "/bin/sh"
 check(!entraDraft.problems.isEmpty, "arbitrary root recon executable cannot be configured")
-entraDraft.edits["entra.jamfBinaryPath"] = "/usr/local/bin/jamf"
+entraDraft.edits["entra.jamfBinaryPath"] = "/usr/local/jamf/bin/jamf"
 entraDraft.edits["entra.message"] = "Fixture registration message"
 check(entraDraft.entraPreviewNotice(stage:3).message == "Fixture registration message" && entraDraft.entraPreviewNotice(stage:3).laterCount == 8, "registration preview reflects draft text and escalation stage")
 let registrationContext = UIContext(config:UIConfig.preview(),state:.entraRegistration,deferralCount:0)

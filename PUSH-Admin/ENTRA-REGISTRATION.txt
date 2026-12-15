@@ -119,7 +119,7 @@ entra:
   reconOnRegistration: true
   selfServicePath: "/Applications/Self Service.app"
   companyPortalPath: "/Applications/Company Portal.app"
-  jamfBinaryPath: "/usr/local/bin/jamf"
+  jamfBinaryPath: "/usr/local/jamf/bin/jamf"
   message: ""
 
 Leave message blank to use escalation-aware messages. A custom message replaces the

@@ -48,7 +48,7 @@ struct CLIEntraConfig: Codable, Equatable {
     var reconOnRegistration = true
     var selfServicePath = "/Applications/Self Service.app"
     var companyPortalPath = "/Applications/Company Portal.app"
-    var jamfBinaryPath = "/usr/local/bin/jamf"
+    var jamfBinaryPath = "/usr/local/jamf/bin/jamf"
     var message = ""
 }
 
@@ -222,7 +222,7 @@ struct CLIUptimeConfig: Codable {
 struct CLIJamfConfig: Codable {
     var url:              String = ""
     var eaName:           String = "OS Update Compliance"
-    var binaryPath:       String = "/usr/local/bin/jamf"
+    var binaryPath:       String = "/usr/local/jamf/bin/jamf"
     var reportEAAfterCheck: Bool = true
 }
 
@@ -461,7 +461,7 @@ extension CLIConfig {
         if let j = root["jamf"] as? [String: Any] {
             c.jamf.url                = str(j, "url",                "")
             c.jamf.eaName             = str(j, "eaName",             "OS Update Compliance")
-            c.jamf.binaryPath         = str(j, "binaryPath",         "/usr/local/bin/jamf")
+            c.jamf.binaryPath         = str(j, "binaryPath",         "/usr/local/jamf/bin/jamf")
             c.jamf.reportEAAfterCheck = boo(j, "reportEAAfterCheck", true)
         }
 

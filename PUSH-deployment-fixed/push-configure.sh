@@ -179,7 +179,7 @@ set_config preflight.skipOnVPN false
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
 set_config jamf.eaName "OS Update Compliance"
-set_config jamf.binaryPath "/usr/local/bin/jamf"
+set_config jamf.binaryPath "/usr/local/jamf/bin/jamf"
 set_config jamf.reportEAAfterCheck true
 
 JAMF_URL="${6:-}"

@@ -100,7 +100,10 @@ DISCOVERY AND HEALTH
 Apple softwareupdate --list supplies applicable OS updates. Optional mist-cli supplies
 compatible full installers using list installer --compatible --export; these discovery
 commands do not download macOS. The engine looks for mist at /usr/local/bin/mist or
-/opt/homebrew/bin/mist. Missing Mist or catalog errors are reported in saved health.
+/opt/homebrew/bin/mist, and runs it only when the binary and every folder above it are
+root-owned and not group/other-writable. On an Intel Mac where Homebrew owns
+/usr/local/bin, /usr/local/bin/mist (even the bundled package's copy) is refused.
+Missing or refused Mist and catalog errors are reported in saved health.
 Read-only command syntax reference: https://github.com/ninxsoft/mist-cli#examples
 
 Tracking keeps checking even after the saved target is met. Discovery runs outside

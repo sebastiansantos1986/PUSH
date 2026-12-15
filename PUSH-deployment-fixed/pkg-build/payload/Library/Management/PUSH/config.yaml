@@ -124,7 +124,7 @@ compliance:
 jamf:
   url: ""
   eaName: "OS Update Compliance"
-  binaryPath: "/usr/local/bin/jamf"
+  binaryPath: "/usr/local/jamf/bin/jamf"
   reportEAAfterCheck: true
   # Client Macs never hold Jamf API credentials (PUSH security update). See docs/CREDENTIAL-BROKER.md.
 

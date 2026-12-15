@@ -71,6 +71,12 @@ compliance:
   nonCompliantWallpaper: "/Library/Management/PUSH/assets/wallpapers/PUSH-NonCompliant.png"
   compliantWallpaper: ""
 
+# The real Jamf binary. /usr/local/bin/jamf is only a link to it, and PUSH
+# refuses any path whose folders are not root-owned (on Intel Macs with Homebrew,
+# /usr/local/bin is owned by the Homebrew user).
+jamf:
+  binaryPath: "/usr/local/jamf/bin/jamf"
+
 # Passwords, secrets and Jamf API credentials are never accepted in this file:
 # PUSH refuses to load it if one is present. See docs/CREDENTIAL-BROKER.md.
 auth:

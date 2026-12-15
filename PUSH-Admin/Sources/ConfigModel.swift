@@ -33,7 +33,7 @@ let configGroups: [ConfigGroup] = [
         .init("entra.reconOnRegistration","Refresh inventory after local registration transition",.boolean,"true"),
         .init("entra.selfServicePath","Jamf Self Service app",.text,"/Applications/Self Service.app"),
         .init("entra.companyPortalPath","Microsoft Company Portal app",.text,"/Applications/Company Portal.app"),
-        .init("entra.jamfBinaryPath","Trusted Jamf binary",.text,"/usr/local/bin/jamf"),
+        .init("entra.jamfBinaryPath","Trusted Jamf binary",.text,"/usr/local/jamf/bin/jamf"),
         .init("entra.message","Optional registration message",.multiline,"")]),
     .init(id:"apps", title:"App updates", subtitle:"Approve installed apps explicitly. Open apps and App Store copies are left alone.", icon:"square.stack.3d.up", fields:[
         .init("apps.enabled","Enable approved app management",.boolean,"false"),
