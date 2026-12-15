@@ -172,6 +172,8 @@ jobs:
           export PUSH_NOTARY_KEY_PATH="$key_dir/AuthKey.p8"
           trap 'rm -f "$PUSH_NOTARY_KEY_PATH"' EXIT
           printf '%s' "$NOTARY_API_KEY_P8_BASE64" | base64 --decode > "$PUSH_NOTARY_KEY_PATH"
+          # Keep the key material out of the environment of xcodebuild and the packaging scripts.
+          unset NOTARY_API_KEY_P8_BASE64
           umask 022
           # Reuses the repository build: xcodebuild Release (universal), then the packaging
           # scripts sign push-cli and each app with Developer ID Application (hardened runtime,
