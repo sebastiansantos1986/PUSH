@@ -38,6 +38,7 @@ enum AppBundleInspector {
         guard info.st_mode & S_IFMT == S_IFDIR else { throw AppPatchRefusal.unsafeLocation("not a folder, or a link") }
         let plistURL = url.appendingPathComponent("Contents/Info.plist")
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: plistURL.path),
+              (attributes[.type] as? FileAttributeType) == .typeRegular,
               ((attributes[.size] as? NSNumber)?.intValue ?? Int.max) <= 1_048_576,
               let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as? [String: Any],
               let bundleID = plist["CFBundleIdentifier"] as? String else {
@@ -62,6 +63,15 @@ enum AppBundleInspector {
     static func verifyCode(_ path: String) throws {
         let (_, status) = runTool("/usr/bin/codesign", ["--verify", "--deep", "--strict", path], timeout: 900)
         guard status == 0 else { throw AppPatchRefusal.signatureInvalid("codesign --verify --deep --strict failed") }
+    }
+
+    /// Code signature chains to Apple and the leaf certificate belongs to `teamID`.
+    /// Evaluated by codesign itself, so no tool output is parsed.
+    static func verifyTeam(_ path: String, teamID: String) throws {
+        guard AppCatalogValidator.isValidTeamID(teamID) else { throw AppPatchRefusal.teamMismatch(expected: teamID, found: "") }
+        let requirement = "=anchor apple generic and certificate leaf[subject.OU] = \"" + teamID + "\""
+        let (_, status) = runTool("/usr/bin/codesign", ["--verify", "--strict", "--test-requirement", requirement, path], timeout: 900)
+        guard status == 0 else { throw AppPatchRefusal.signatureInvalid("the signing certificate does not belong to Team ID " + teamID) }
     }
 
     /// Gatekeeper: `execute` for apps, `install` for packages (requires notarization).
@@ -230,10 +240,14 @@ enum AppPatchEngine {
     static func attach(_ image: URL, under mountRoot: URL) throws -> URL {
         let (output, status) = runTool("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen",
                                                              "-mountrandom", mountRoot.path, "-plist"], timeout: 600, discardStderr: true)
+        let failure = AppInstallError("The disk image could not be attached (licence prompt, damaged image or unsupported format).")
         guard status == 0, let plist = try? PropertyListSerialization.propertyList(from: Data(output.utf8), format: nil) as? [String: Any],
-              let entities = plist["system-entities"] as? [[String: Any]],
-              let mount = entities.compactMap({ $0["mount-point"] as? String }).first(where: { $0.hasPrefix(mountRoot.path + "/") }) else {
-            throw AppInstallError("The disk image could not be attached (licence prompt, damaged image or unsupported format).")
+              let entities = plist["system-entities"] as? [[String: Any]] else { throw failure }
+        let mounts = entities.compactMap { $0["mount-point"] as? String }
+        guard let mount = mounts.first(where: { $0.hasPrefix(mountRoot.path + "/") }) else {
+            // Attached but not where expected: do not leave it mounted.
+            for other in mounts { detach(URL(fileURLWithPath: other)) }
+            throw failure
         }
         return URL(fileURLWithPath: mount)
     }
@@ -300,6 +314,7 @@ enum AppPatchEngine {
                                                  expectedBundle: entry.bundleID, candidateBundle: candidate.bundleID,
                                                  installed: installed.version, candidate: candidate.version,
                                                  candidateMinimumOS: candidate.minimumOS, currentOS: osVersion) { throw refusal }
+        try AppBundleInspector.verifyTeam(app.path, teamID: entry.teamID)
         log("Verified signature, Gatekeeper, Team ID " + entry.teamID + " and version " + candidate.version.display)
         return candidate
     }
@@ -379,6 +394,9 @@ enum AppPatchEngine {
     /// The installed app is copied aside first and restored if the result does not verify.
     static func installPackage(_ pkg: URL, entry: AppCatalogEntry, installed: InstalledAppInfo, installedTeam: String?,
                                work: URL, osVersion: String) throws -> AppBundleVersion {
+        // A discovered entry's Team ID comes from whoever controls the installed copy;
+        // never let it run a vendor package's scripts as root.
+        guard !entry.isDiscovered else { throw AppInstallError("Installer packages are never run for discovered apps; update it with the catalog instead.") }
         let team = try AppBundleInspector.packageTeamID(pkg.path)
         guard AppPatchGate.teamIDsMatch(expected: entry.teamID, found: team) else { throw AppPatchRefusal.teamMismatch(expected: entry.teamID, found: team) }
         try AppBundleInspector.gatekeeper(pkg.path, type: "install")

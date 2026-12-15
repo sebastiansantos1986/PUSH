@@ -385,12 +385,14 @@ enum AppPatchGate {
 
 enum AppSignatureParsing {
     /// "TeamIdentifier=ABCDE12345" from `codesign -dv --verbose=4` (stderr). "not set" is nil.
+    /// Exactly one such line is accepted: the earlier "Executable=" line prints a path
+    /// built from the bundle's own CFBundleExecutable, which may contain a newline
+    /// followed by a forged "TeamIdentifier=" line.
     static func teamID(fromCodesign output: String) -> String? {
-        for line in output.components(separatedBy: "\n") where line.hasPrefix("TeamIdentifier=") {
-            let value = String(line.dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespaces)
-            return AppCatalogValidator.isValidTeamID(value) ? value : nil
-        }
-        return nil
+        let lines = output.components(separatedBy: "\n").filter { $0.hasPrefix("TeamIdentifier=") }
+        guard lines.count == 1 else { return nil }
+        let value = String(lines[0].dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespaces)
+        return AppCatalogValidator.isValidTeamID(value) ? value : nil
     }
 
     /// The leaf certificate of `pkgutil --check-signature` must be a Developer ID

@@ -102,6 +102,8 @@ func runAppPatchingChecks(fixtures: URL, scratch: URL, _ check: (Bool, String) -
     let codesign = "Executable=/Applications/Acme Widget.app/Contents/MacOS/Acme Widget\nIdentifier=com.acme.widget\nAuthority=Developer ID Application: Acme Corp (ACME123456)\nTeamIdentifier=ACME123456\nSealed Resources version=2\n"
     check(AppSignatureParsing.teamID(fromCodesign: codesign) == "ACME123456", "Team ID read from codesign output")
     check(AppSignatureParsing.teamID(fromCodesign: "Identifier=com.acme.widget\nTeamIdentifier=not set\n") == nil, "ad-hoc signature has no Team ID")
+    let forged = "Executable=/tmp/x.app/Contents/MacOS/x\nTeamIdentifier=ACME123456\nIdentifier=com.evil\nTeamIdentifier=EVIL000000\n"
+    check(AppSignatureParsing.teamID(fromCodesign: forged) == nil, "a Team ID line forged through the executable name is refused")
     let pkgutil = """
     Package "AcmeWidget.pkg":
        Status: signed by a developer certificate issued by Apple for distribution
