@@ -41,7 +41,7 @@ fi
 /bin/chmod 700 "$backup_root"
 backup="$backup_root/$(/bin/date -u +%Y%m%dT%H%M%SZ)-$$"
 /bin/mkdir "$backup"
-for item in push-cli push-ui.app "PUSH Major Upgrade Demo.app" "PUSH Notices.app" major-offer.json "PUSH Status.app" config.yaml config.json state.json detections.json apps-state.json entra-state.json preparation.json preparation notification-history.json install-recovery.json user-request-result.json assets health; do
+for item in push-cli push-ui.app "PUSH Major Upgrade Demo.app" "PUSH Notices.app" major-offer.json "PUSH Status.app" config.yaml config.json state.json detections.json apps-state.json app-catalog.json apps-discovered.json apps-report.json entra-state.json preparation.json preparation notification-history.json install-recovery.json user-request-result.json assets health; do
     if [[ -e "$base/$item" || -L "$base/$item" ]]; then
         /usr/bin/ditto "$base/$item" "$backup/$item"
     fi

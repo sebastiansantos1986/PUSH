@@ -12,6 +12,10 @@ trap '/bin/rm -rf "$stage"' EXIT
 base="$stage/payload/Library/Management/PUSH"
 /bin/mkdir -p "$base/Local-Test" "$base/assets/wallpapers"
 /bin/cp "$packaging/resources/PUSH-NonCompliant.png" "$base/assets/wallpapers/PUSH-NonCompliant.png"
+# Built-in app catalog for PUSH's own app engine (admins may add /Library/Management/PUSH/app-catalog.json).
+/bin/mkdir -p "$base/assets/apps"
+/bin/cp "$packaging/resources/app-catalog.json" "$base/assets/apps/app-catalog.json"
+/bin/chmod 644 "$base/assets/apps/app-catalog.json"
 [[ -x "$products/push-cli" && -x "$products/push-ui.app/Contents/MacOS/push-ui" ]] || exit 1
 /usr/bin/ditto "$products/push-cli" "$base/push-cli"
 /usr/bin/ditto "$products/push-ui.app" "$base/push-ui.app"

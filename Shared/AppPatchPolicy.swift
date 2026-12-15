@@ -131,7 +131,7 @@ struct AppBundleVersion: Codable, Equatable {
 enum AppSourceType: String, Codable, CaseIterable {
     case direct            // fixed HTTPS URL that always serves the current release
     case latestRedirect    // HTTPS URL that redirects (HTTPS only) to the current file
-    case sparkle           // Sparkle appcast (HTTPS)
+    case sparkle           // Sparkle appcast (HTTPS); no url = the installed app's SUFeedURL
     case githubRelease     // api.github.com latest release + asset name pattern
     case unknown           // not yet researched: report only, never downloaded
 }
@@ -251,10 +251,13 @@ enum AppCatalogValidator {
         }
         if (s.versionFeed == nil) != (s.versionFeedFormat == nil) { p.append("source.versionFeed and source.versionFeedFormat go together") }
         switch s.type {
-        case .direct, .latestRedirect, .sparkle:
+        case .direct, .latestRedirect:
             if (s.url ?? "").isEmpty && ((s.urlArm64 ?? "").isEmpty || (s.urlIntel ?? "").isEmpty) {
                 p.append("source.url (or both urlArm64 and urlIntel) is required for \(s.type.rawValue)")
             }
+        case .sparkle:
+            // No url: use the installed app's own SUFeedURL (HTTPS only, checked at run time).
+            if e.isDiscovered && (s.url ?? "").isEmpty { p.append("discovered entries need their feed URL") }
         case .githubRelease:
             if !matches(s.repo ?? "", #"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"#) { p.append("source.repo must be owner/name") }
             if !isValidAssetPattern(s.assetPattern ?? "") { p.append("source.assetPattern must use letters, digits . _ - + and *") }

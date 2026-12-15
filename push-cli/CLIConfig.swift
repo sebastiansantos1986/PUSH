@@ -76,7 +76,7 @@ struct CLIAppsConfig: Codable {
     /// How long a vendor version lookup is reused by scheduled runs.
     var latestCheckHours = 6
     func deadlineOverride(for id: String) -> String {
-        let perApp = id == "chrome" ? chromeDeadline : (id == "firefox" ? firefoxDeadline : vscodeDeadline)
+        let perApp = id == "chrome" ? chromeDeadline : (id == "firefox" ? firefoxDeadline : (id == "vscode" ? vscodeDeadline : ""))
         return perApp.isEmpty ? deadline : perApp
     }
 }

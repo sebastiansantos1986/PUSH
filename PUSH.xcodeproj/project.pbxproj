@@ -30,6 +30,9 @@
         UHEALTH1 /* RuntimeHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = FHEALTH1 /* RuntimeHealth.swift */; };
         UENT001 /* EntraNudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FENT001 /* EntraNudge.swift */; };
         UAPP001 /* AppUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAPP001 /* AppUpdates.swift */; };
+        APPCAT1 = {isa = PBXBuildFile; fileRef = APPCAT0; };
+        APPINS1 = {isa = PBXBuildFile; fileRef = APPINS0; };
+        APPDIS1 = {isa = PBXBuildFile; fileRef = APPDIS0; };
         IS01 = {isa = PBXBuildFile; fileRef = IS00; };
         SS01 = {isa = PBXBuildFile; fileRef = SS00; };
         APPPOLUI = {isa = PBXBuildFile; fileRef = APPPOL0; };
@@ -116,6 +119,9 @@
         FHEALTH1 /* RuntimeHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeHealth.swift; sourceTree = "<group>"; };
         FENT001 /* EntraNudge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntraNudge.swift; sourceTree = "<group>"; };
         FAPP001 /* AppUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdates.swift; sourceTree = "<group>"; };
+        APPCAT0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCatalogStore.swift; sourceTree = "<group>"; };
+        APPINS0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInstaller.swift; sourceTree = "<group>"; };
+        APPDIS0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiscovery.swift; sourceTree = "<group>"; };
         IS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallSafety.swift; sourceTree = "<group>"; };
         SS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SecureSupport.swift; sourceTree = SOURCE_ROOT; };
         APPPOL0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppPatchPolicy.swift; sourceTree = SOURCE_ROOT; };
@@ -224,6 +230,7 @@
 				F217 /* DownloadCommand.swift */,
 				F218 /* ExtrasCommand.swift */,
                 FAPP001 /* AppUpdates.swift */,
+                APPCAT0, APPINS0, APPDIS0,
                 FENT001 /* EntraNudge.swift */,
                 FHEALTH1 /* RuntimeHealth.swift */,
                 FBACK001,
@@ -462,6 +469,7 @@
 				U217 /* DownloadCommand.swift in Sources */,
 				U218 /* ExtrasCommand.swift in Sources */,
                 UAPP001 /* AppUpdates.swift in Sources */,
+                APPCAT1, APPINS1, APPDIS1,
                 UENT001 /* EntraNudge.swift in Sources */,
                 UHEALTH1 /* RuntimeHealth.swift in Sources */,
                 UBACK001,
