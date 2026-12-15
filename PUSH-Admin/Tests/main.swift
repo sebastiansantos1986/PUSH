@@ -166,6 +166,73 @@ check(previewButtonTitle(state:"appUpdates",code:0) == "Update Closed Apps", "bu
 let appNoticeData = try JSONEncoder().encode(AppUpdateNotice.examples).base64EncodedString()
 check(AppUpdateNotice.decodePayload(appNoticeData)?.count == 3, "preview and engine share grouped app payload format")
 
+// App update previews: the same views as push-ui, on sample data. Every button is simulated.
+struct AppPreviewEvent { let state: String; let title: String; let code: Int32? }
+var appPreviewEvents: [AppPreviewEvent] = []
+let groupedKind = AppPromptPreviewKind.grouped
+let groupedContext = UIContext(config:UIConfig.preview(),state:.appUpdates,deferralCount:0)
+groupedContext.onPreviewAction = { state, title, code, _ in appPreviewEvents.append(AppPreviewEvent(state:state,title:title,code:code)) }
+groupedContext.appUpdates = groupedKind.notices(from:AppUpdateNotice.examples)
+groupedContext.appPromptMode = groupedKind.mode
+let groupedOpenCount = groupedContext.appUpdates.filter { $0.isOpen }.count
+check(groupedContext.appUpdates.count == 3 && groupedOpenCount == 1 && groupedContext.appPromptMode == .prompt, "grouped app prompt preview lists three apps, one of them open")
+let closedOnlyDraft = AppUpdateNotice.examples.map { app -> AppUpdateNotice in var closed = app; closed.open = false; return closed }
+check(groupedKind.notices(from:closedOnlyDraft).filter { $0.isOpen }.count == 1, "grouped preview always shows the Open — quit to update chip")
+check(AppUpdatePromptPolicy.primaryTitle(total:3,open:1) == "Update Closed Apps" && AppUpdatePromptPolicy.primaryTitle(total:2,open:0) == "Update Apps" && AppUpdatePromptPolicy.primaryTitle(total:1,open:1) == nil, "grouped preview button follows push-ui wording")
+groupedContext.handOff(.install)
+check(groupedContext.progress.active && groupedContext.progress.simulated, "Update in the app preview turns into a simulated progress run")
+check(groupedContext.demoAction.contains("nothing was updated"), "Update in the app preview stays simulated")
+check(appPreviewEvents.last?.title == "Update Closed Apps" && appPreviewEvents.last?.code == 0 && appPreviewEvents.last?.state == "appUpdates", "Update in the app preview is logged as a button check")
+check(groupedContext.progress.tracker?.rows.first(where: { $0.id == "firefox" })?.state == .skippedOpen, "the open app is never part of the simulated run")
+let quitKind = AppPromptPreviewKind.quit
+let quitContext = UIContext(config:UIConfig.preview(),state:.appUpdates,deferralCount:0)
+quitContext.onPreviewAction = { state, title, code, _ in appPreviewEvents.append(AppPreviewEvent(state:state,title:title,code:code)) }
+quitContext.appUpdates = quitKind.notices(from:AppUpdateNotice.examples)
+quitContext.appPromptMode = quitKind.mode
+let quitApp = quitContext.appUpdates.first
+check(quitContext.appUpdates.count == 1 && quitApp?.isOpen == true && quitContext.appPromptMode == .quit, "quit prompt preview shows one open app")
+check(AppUpdateWording.quitTitle(quitApp?.name ?? "") == "Firefox needs to close to update", "quit prompt preview uses push-ui wording")
+quitContext.exit(.remindSoon)
+check(quitContext.demoAction.contains("In 5 minutes") && appPreviewEvents.last?.title == "In 5 minutes" && appPreviewEvents.last?.code == 9, "In 5 minutes preview is simulated and logged as code 9")
+quitContext.exit(.quitTimedOut)
+check(quitContext.demoAction.contains("Nothing was updated") && appPreviewEvents.last?.code == 10, "app-did-not-quit preview is simulated and logged as code 10")
+quitContext.handOff(.quitAndUpdate)
+check(appPreviewEvents.last?.title == "Quit & update" && appPreviewEvents.last?.code == 8, "Quit & update preview is logged as code 8")
+check(quitContext.progress.simulated && quitContext.progress.tracker?.rows.count == 1 && quitContext.progress.tracker?.rows.first?.state != .skippedOpen, "Quit & update preview plays a simulated run without quitting the app")
+check(previewButtonTitle(state:"appUpdates",code:8) == "Quit & update" && previewButtonTitle(state:"appUpdates",code:9) == "In 5 minutes" && previewButtonTitle(state:"appUpdates",code:10) == "App did not quit", "button audit names the app prompt codes 8, 9 and 10")
+let runningNotices = AppPromptPreviewKind.progressRunning.notices(from:AppUpdateNotice.examples)
+check(AppPromptPreviewKind.progressRunning.finishedDocument(for:runningNotices) == nil && AppPromptPreviewKind.progressRunning.showsProgress, "running progress preview is a live simulation, not a fixed picture")
+let openOnlyRunning = AppPromptPreviewKind.progressRunning.notices(from:[AppUpdateNotice.examples[1]])
+check(openOnlyRunning.count == 1 && !openOnlyRunning[0].isOpen, "running progress preview always has an app to update, even when the draft approves only an open app")
+let allDoneKind = AppPromptPreviewKind.progressAllDone
+let allDoneNotices = allDoneKind.notices(from:AppUpdateNotice.examples)
+let allDoneModel = AppProgressModel()
+if let document = allDoneKind.finishedDocument(for:allDoneNotices) { allDoneModel.showSample(document,notices:allDoneNotices) }
+let allDoneRows = allDoneModel.tracker?.rows ?? []
+check(allDoneModel.isOver && allDoneRows.count == 3 && AppProgressWording.finalTitle(allDoneRows) == "All done", "all-done progress preview finishes with All done")
+let failedKind = AppPromptPreviewKind.progressFailed
+let failedNotices = failedKind.notices(from:AppUpdateNotice.examples)
+let failedModel = AppProgressModel()
+if let document = failedKind.finishedDocument(for:failedNotices) { failedModel.showSample(document,notices:failedNotices) }
+let failedRows = failedModel.tracker?.rows ?? []
+check(failedModel.isOver && failedRows.last?.state == .failed && AppProgressWording.finalTitle(failedRows) == "Updated 2 of 3", "failed progress preview shows Updated 2 of 3")
+check(AppProgressWording.finalDetail(failedRows,note:nil).contains("PUSH will try again later"), "failed progress preview says PUSH will try again later")
+let singleFailedNotices = failedKind.notices(from:[AppUpdateNotice.examples[0]])
+let singleFailedModel = AppProgressModel()
+if let document = failedKind.finishedDocument(for:singleFailedNotices) { singleFailedModel.showSample(document,notices:singleFailedNotices) }
+let singleFailedRows = singleFailedModel.tracker?.rows ?? []
+check(AppProgressWording.finalDetail(singleFailedRows,note:nil) == "Not updated — left as it was. PUSH will try again later", "one failed app reads Not updated — left as it was")
+let doneNotices = AppPromptPreviewKind.done.notices(from:AppUpdateNotice.examples)
+check(AppPromptPreviewKind.done.mode == .done && AppPromptPreviewKind.doneQuiet.mode == .doneQuiet && doneNotices.count == 1, "done toast previews use the completion modes")
+check(AppUpdateWording.doneTitle(doneNotices[0].name,doneNotices[0].target) == "Google Chrome updated to 140.0.2.1", "done toast preview uses push-ui wording")
+check(AppPromptPreviewKind.grouped.notices(from:[]).count == 3, "app previews fall back to sample apps when the draft lists none")
+let previewPopupSource = (try? String(contentsOfFile:"Sources/PopupViews.swift",encoding:.utf8)) ?? ""
+let previewPopupQuits = previewPopupSource.contains(".terminate()") || previewPopupSource.contains("forceTerminate") || previewPopupSource.contains("runningApplications(withBundleIdentifier")
+check(!previewPopupSource.isEmpty && !previewPopupQuits, "Admin's quit prompt copy never looks up or quits a running app")
+let previewStateSource = (try? String(contentsOfFile:"Sources/UIState.swift",encoding:.utf8)) ?? ""
+let previewStateActs = previewStateSource.contains("Foundation.exit") || previewStateSource.contains("writePopupReceipt") || previewStateSource.contains("follow(session")
+check(!previewStateSource.isEmpty && !previewStateActs, "Admin's preview context never exits, writes a receipt or follows a real run")
+
 var appPreviewDraft = ConfigDocument.fresh
 appPreviewDraft.approveApp("vscode",enabled:true)
 appPreviewDraft.edits["apps.vscodeDeadline"] = "2026-12-01T18:00:00Z"

@@ -5,6 +5,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 engine_config="${1:-Tests/EngineConfigReference.swift}"
 [[ -f "$engine_config" ]] || { echo 'Pass the path to the repaired PUSH push-cli/CLIConfig.swift as the first argument.' >&2; exit 2; }
+# Files PUSH Admin keeps as exact copies of the PUSH client sources (its previews use
+# the same views and models). Checked only when this folder sits in the full PUSH repo.
+if [[ -d ../push-ui && -d ../Shared ]]; then
+    for copy in push-ui/DesignSystem.swift push-ui/AppProgressView.swift push-ui/RecoveryView.swift push-ui/StandaloneNoticeView.swift push-ui/MajorUpgradeDemoView.swift \
+                Shared/AppProgress.swift Shared/AppPatchPolicy.swift Shared/VisualPolicy.swift; do
+        cmp -s "../$copy" "Sources/$(basename "$copy")" || { echo "PUSH-Admin/Sources/$(basename "$copy") is out of step with $copy; copy it again." >&2; exit 1; }
+    done
+fi
 test_dir="$(mktemp -d "${TMPDIR:-/tmp}/push-admin-tests.XXXXXX")"
 trap 'rm -rf "$test_dir"' EXIT
 sources=()

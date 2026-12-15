@@ -69,7 +69,7 @@ enum PushExitCode: Int32 {
     case scheduledDefer  = 3   // User picked a specific future date/time (no deferral cost)
     case powerTimeout    = 4   // Power preflight timed out — no charger connected
     case toastTimeout    = 5   // Toast closed after its configured timeout
-    case contactSupport  = 6
+    case contactSupport  = 6   // Support link opened by an explicit click
     case quitAndUpdate   = 8   // App prompt: Quit & update chosen and the app quit gracefully
     case remindSoon      = 9   // App prompt: "In 5 minutes"
     case quitTimedOut    = 10  // App prompt: Quit & update chosen; the app did not quit within 30 s
@@ -77,14 +77,18 @@ enum PushExitCode: Int32 {
 }
 
 // MARK: - Shared runtime context
+// PUSH Admin preview copy of push-ui/UIState.swift. Everything above this line is
+// identical to push-ui. Below, the context is preview-only: buttons are reported to
+// the Studio button log, nothing is written, launched, quit or installed, and there
+// is no receipt or process exit.
 
 class UIContext: ObservableObject {
     var informationalToastMessage: String?
     var recoveryNotice=RecoveryNotice.preview()
     let isPreview = true
     let isManualTest = true
-    var restartPrepared=false
-    var isSelfServiceOffer=false
+    var restartPrepared = false
+    var isSelfServiceOffer = false
     var onPreviewAction: ((String, String, Int32?, Bool) -> Void)?
     let config:        UIConfig
     let state:         UIState
@@ -96,6 +100,10 @@ class UIContext: ObservableObject {
 
     var entraNotice = EntraNotice.preview()
     var appUpdates: [AppUpdateNotice] = AppUpdateNotice.examples
+    /// Grouped prompt, single-app "needs to close" prompt, or a completion toast.
+    var appPromptMode: AppPromptMode = .prompt
+    /// Always simulated in PUSH Admin (AppProgressSimulation); never follows a real run.
+    let progress = AppProgressModel()
     var diskAvailableGB: Double = 8.5
     var diskRequiredGB:  Double = 25.0
     var errorMessage:    String = "An unexpected error occurred."
@@ -128,15 +136,36 @@ class UIContext: ObservableObject {
     }
     func exit(_ code: PushExitCode, automatic: Bool = false) {
         switch code {
-        case .automaticRetry: demoAction="SIMULATED: Recovery countdown reached. No update request was sent."
+        case .automaticRetry: demoAction = "SIMULATED: Recovery countdown reached. No update request was sent."
         case .install: demoAction = state == .entraRegistration ? "SIMULATED: Register Now selected. Self Service was not opened." : state == .appUpdates ? "SIMULATED: Update Closed Apps selected. No apps were updated." : "SIMULATED: Install / restart accepted. No action was sent to PUSH."
         case .defer_: demoAction = "SIMULATED: Reminder deferred. No settings were saved."
         case .contactSupport: demoAction = "SIMULATED: Support contact opened. No email was sent."
         case .toastTimeout: demoAction = "SIMULATED: Toast auto-dismissed. No installation was requested."
         case .scheduledDefer: demoAction = "SIMULATED: Reminder scheduled. No settings were saved."
+        case .remindSoon: demoAction = "SIMULATED: In 5 minutes selected. No reminder was scheduled."
+        case .quitAndUpdate: demoAction = "SIMULATED: Quit & update selected. No app quit and nothing was updated."
+        case .quitTimedOut: demoAction = "SIMULATED: The app did not quit. Nothing was updated."
         default: demoAction = "SIMULATED: Dismissed / completed (code \(code.rawValue))."
         }
-        let title = previewButtonTitle(state:state.rawValue, code:code.rawValue)
+        let title = previewButtonTitle(state: state.rawValue, code: code.rawValue)
         onPreviewAction?(state.rawValue, title, code.rawValue, automatic)
+    }
+
+    /// The button title the app prompt actually showed for `code`.
+    func handOffTitle(_ code: PushExitCode) -> String {
+        if code == .quitAndUpdate { return "Quit & update" }
+        let open = appUpdates.filter { $0.isOpen }.count
+        return AppUpdatePromptPolicy.primaryTitle(total: appUpdates.count, open: open) ?? previewButtonTitle(state: state.rawValue, code: code.rawValue)
+    }
+
+    /// Update / Quit & update in the app prompts. push-ui records the choice and turns
+    /// the window into the progress view. Here the choice goes to the button log and
+    /// the progress view plays a simulated run (AppProgressSimulation): no app quits,
+    /// nothing is downloaded or installed, no file is written.
+    func handOff(_ code: PushExitCode) {
+        let title = handOffTitle(code)
+        demoAction = "SIMULATED: " + title + " selected. No app quit and nothing was updated; the progress below is simulated."
+        onPreviewAction?(state.rawValue, title, code.rawValue, false)
+        progress.simulate(.normal, notices: appUpdates, mode: appPromptMode)
     }
 }

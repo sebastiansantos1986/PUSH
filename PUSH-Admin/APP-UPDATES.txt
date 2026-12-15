@@ -9,9 +9,14 @@ deployed. Full engine reference: docs/APP-PATCHING.md in the PUSH source.
 TRY THE UI FIRST
 Open /Applications/PUSH Admin.app yourself and select App Updates in the sidebar.
 The page lists every app in the PUSH app catalog shipped with PUSH Admin. Approve apps
-one by one, or approve every verified catalog app. Set policy and click the grouped
-toast preview. Its sample versions are illustrative; all preview buttons are simulated.
-Popup Studio also includes the appUpdates state.
+one by one, or approve every verified catalog app. Set policy, then use the Window menu
+under "Preview the user experience" to see each app window exactly as push-ui draws it:
+the grouped prompt (with one app marked "Open — quit to update"), the single-app quit
+prompt, the progress window (a simulated run, all done, or one failed) and the done
+toasts. Update and Quit & update play a simulated progress run. Sample versions are
+illustrative; all preview buttons are simulated and recorded in Button test results.
+No app is launched, asked to quit or updated. Popup Studio offers the same windows
+when Application Updates is selected.
 
 SAFE TERMINAL PREVIEW — NO APP UPDATES
 sudo /Library/Management/PUSH/push-cli apps preview

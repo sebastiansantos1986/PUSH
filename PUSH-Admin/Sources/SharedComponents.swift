@@ -42,6 +42,7 @@ struct TrafficLights: View {
                 trafficButton(color: Color(red: 1.0, green: 0.37, blue: 0.34),
                               hoverIcon: "xmark",
                               action: { ctx.exit(.dismiss) })
+                    .accessibilityLabel("Close")
             } else {
                 // Greyed out — visually present but does nothing
                 Circle()
@@ -53,6 +54,7 @@ struct TrafficLights: View {
                 trafficButton(color: Color(red: 1.0, green: 0.73, blue: 0.18),
                               hoverIcon: "minus",
                               action: { ctx.noteAction("Minimize") })
+                    .accessibilityLabel("Minimize")
             } else {
                 Circle()
                     .fill(Color.gray.opacity(0.3))
@@ -127,71 +129,6 @@ struct PopupSurface: View {
                 }
             } else { Color(NSColor.windowBackgroundColor) }
         }.allowsHitTesting(false)
-    }
-}
-
-// MARK: - Solid PopupCard (opaque, no glass effect)
-
-struct PopupCard<Content: View>: View {
-    let width:             CGFloat
-    let showTrafficLights: Bool
-    let content:           Content
-
-    init(width: CGFloat = 540,
-         showTrafficLights: Bool = true,
-         @ViewBuilder content: () -> Content) {
-        self.width             = width
-        self.showTrafficLights = showTrafficLights
-        self.content           = content()
-    }
-
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .frame(width: width)
-            .background(PopupSurface())
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 8)
-            .shadow(color: Color.black.opacity(0.08), radius: 4,  x: 0, y: 2)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay(alignment: .topLeading) {
-                if showTrafficLights {
-                    TrafficLights()
-                        .padding(.leading, 14)
-                        .padding(.top, 15)
-                }
-            }
-    }
-}
-
-// MARK: - Popup header
-
-struct PopupHeader: View {
-    let config:   UIConfig
-    let subtitle: String
-    var urgent:   Bool = false
-    var title: String? = nil
-    var compact:Bool = false
-
-    var body: some View {
-        HStack(spacing: 13) {
-            AppIconView(config: config, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title ?? config.ui.appName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(urgent ? Color.red : Color(NSColor.secondaryLabelColor))
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, compact ? 22:34)
-        .padding(.bottom, 14)
-        .background(urgent ? Color.red.opacity(0.05) : Color.clear)
     }
 }
 
@@ -376,103 +313,47 @@ struct RichMessage: View {
 
 struct VersionRow: View {
     let config: UIConfig
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 10) {
             versionChip(label: "Current",
                         value: "macOS \(config.currentVersion)",
                         accent: false)
-            Spacer()
             Image(systemName: "arrow.right")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.tertiary)
-            Spacer()
+                .font(.system(size: 12, weight: .semibold))
+                .pushSecondary()
+                .accessibilityHidden(true)
             versionChip(label: "Required",
                         value: config.friendlyTargetVersion,
                         accent: true)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 13)
-        .background(Color.primary.opacity(0.04))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-        .cornerRadius(10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(PushPalette.well(scheme)))
+        .accessibilityElement(children: .combine)
     }
 
     private func versionChip(label: String, value: String, accent: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased())
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.tertiary)
-                .kerning(0.5)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .pushSecondary()
             Text(value)
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(accent ? config.accentColor : Color.primary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accent ? PushTone.blue.chipText(scheme) : Color.primary)
+                .lineLimit(2)
+                .pushWrap()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-// MARK: - Status bar (deadline + deferrals)
-
-struct StatusBar: View {
-    let config:        UIConfig
-    let deferralsLeft: Int
-
-    @State private var countdownText = ""
-    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if !countdownText.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                    Text(countdownText)
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            HStack(spacing: 6) {
-                Image(systemName: deferralsLeft > 1
-                      ? "arrow.uturn.backward.circle.fill"
-                      : "exclamationmark.circle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(deferralsLeft > 1 ? Color.secondary : Color.orange)
-                Text("\(deferralsLeft) deferral\(deferralsLeft == 1 ? "" : "s") left")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(deferralsLeft > 1 ? Color.secondary : Color.orange)
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.04))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-        .cornerRadius(8)
-        .onAppear { countdownText = buildCountdown() }
-        .onReceive(timer) { _ in countdownText = buildCountdown() }
-    }
-
-    private func buildCountdown() -> String {
-        guard let deadline = config.deadlineDate else { return "" }
-        let diff = deadline.timeIntervalSinceNow
-        if diff <= 0 { return "Deadline passed" }
-        let d = Int(diff) / 86400
-        let h = Int(diff) % 86400 / 3600
-        let m = Int(diff) % 3600 / 60
-        if d > 0 { return "\(d)d \(h)h remaining" }
-        if h > 0 { return "\(h)h \(m)m remaining" }
-        return "\(m)m remaining"
-    }
-}
-
-// MARK: - IT contact strip
+// MARK: - IT contact strip (help row)
 
 struct ITContactStrip: View {
     let config: UIConfig
+    @Environment(\.colorScheme) private var scheme
 
     var hasContact: Bool {
         !config.ui.itContactEmail.isEmpty || !config.ui.itContactPhone.isEmpty
@@ -480,39 +361,40 @@ struct ITContactStrip: View {
 
     var body: some View {
         if hasContact {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle()
-                        .fill(Color.primary.opacity(0.06))
-                        .frame(width: 30, height: 30)
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.tertiary)
-                }
+            HStack(spacing: 12) {
+                Image(systemName: "questionmark.circle.fill")
+                    .font(.system(size: 18))
+                    .pushSecondary()
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Need help?")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        if !config.ui.itContactEmail.isEmpty {
-                            Text(config.ui.itContactEmail)
-                                .font(.system(size: 12))
-                                .foregroundStyle(config.accentColor)
-                        }
-                        if !config.ui.itContactPhone.isEmpty {
-                            Text(config.ui.itContactPhone)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                        }
+                        .foregroundStyle(Color.primary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { contactLines }
+                        VStack(alignment: .leading, spacing: 2) { contactLines }
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04))
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-            .cornerRadius(10)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(PushPalette.well(scheme)))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder private var contactLines: some View {
+        if !config.ui.itContactEmail.isEmpty {
+            Text(config.ui.itContactEmail)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(PushTone.blue.chipText(scheme))
+                .lineLimit(1)
+        }
+        if !config.ui.itContactPhone.isEmpty {
+            Text(config.ui.itContactPhone)
+                .font(.system(size: 12))
+                .pushSecondary()
+                .lineLimit(1)
         }
     }
 }
@@ -521,21 +403,22 @@ struct ITContactStrip: View {
 
 struct UrgentBanner: View {
     let text: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(Color.red).frame(width: 7, height: 7)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
             Text(text)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.red)
-            Spacer()
+                .pushWrap()
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(Color.red.opacity(0.08))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(Color.red.opacity(0.18), lineWidth: 0.5))
-        .cornerRadius(8)
+        .foregroundStyle(PushTone.red.chipText(scheme))
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(PushTone.red.chipFill(scheme)))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -604,25 +487,31 @@ struct PrimaryActionButton: View {
     let label:  String
     let icon:   String?
     let color:  Color
+    var destructive = false
     let action: () -> Void
 
+    init(label: String, icon: String?, color: Color, destructive: Bool = false, action: @escaping () -> Void) {
+        self.label = label; self.icon = icon; self.color = color
+        self.destructive = destructive; self.action = action
+    }
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                Text(label)
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(color)
-            .cornerRadius(10)
+        if destructive {
+            Button(action: action) { content }.buttonStyle(DestructiveButtonStyle(fullWidth: true))
+        } else {
+            Button(action: action) { content }.buttonStyle(PrimaryButtonStyle(color: color, fullWidth: true))
         }
-        .buttonStyle(.plain)
+    }
+
+    private var content: some View {
+        HStack(spacing: 8) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            Text(label)
+        }
     }
 }
 
@@ -648,8 +537,9 @@ struct DeferralReasonSheet: View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Text("Why are you deferring?")
-                    .font(.system(size: 14, weight: .semibold))
+                Text("Why are you postponing?")
+                    .font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(.primary)
                 Spacer()
             }
@@ -666,13 +556,13 @@ struct DeferralReasonSheet: View {
                             ZStack {
                                 Circle()
                                     .stroke(selected == reason
-                                        ? config.accentColor
-                                        : Color.secondary.opacity(0.3),
+                                        ? config.pushPrimary
+                                        : PushPalette.secondaryText,
                                         lineWidth: selected == reason ? 2 : 1)
                                     .frame(width: 18, height: 18)
                                 if selected == reason {
                                     Circle()
-                                        .fill(config.accentColor)
+                                        .fill(config.pushPrimary)
                                         .frame(width: 10, height: 10)
                                 }
                             }
@@ -682,13 +572,15 @@ struct DeferralReasonSheet: View {
                             Spacer()
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
                         .background(selected == reason
-                            ? config.accentColor.opacity(0.06)
+                            ? config.pushPrimary.opacity(0.10)
                             : Color.clear)
-                        .cornerRadius(8)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == reason ? [.isButton, .isSelected] : [.isButton])
                 }
             }
             .padding(.horizontal, 10)
@@ -703,7 +595,7 @@ struct DeferralReasonSheet: View {
                 Button("Confirm") {
                     onConfirm(selected.isEmpty ? reasons[0] : selected)
                 }
-                .buttonStyle(PushPrimaryButtonStyle(color: config.accentColor))
+                .buttonStyle(PushPrimaryButtonStyle(color: config.pushPrimary))
                 .disabled(selected.isEmpty)
             }
             .padding(.horizontal, 20)
@@ -711,73 +603,39 @@ struct DeferralReasonSheet: View {
         }
         .frame(width: 360)
         .background(.regularMaterial)
-        .overlay(RoundedRectangle(cornerRadius: 16)
-            .stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .onAppear { selected = reasons[0] }
     }
 }
 
 // MARK: - Button styles
+// Kept for existing call sites; drawn by the design-system styles (44pt, 12pt radius).
 
 struct PushPrimaryButtonStyle: ButtonStyle {
     let color: Color
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .background(color.opacity(configuration.isPressed ? 0.75 : 1))
-            .cornerRadius(8)
-            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+        PrimaryButtonStyle(color: color).makeBody(configuration: configuration)
     }
 }
 
 struct PushSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Color.secondary)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.10 : 0.06))
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(0.10), lineWidth: 0.5))
-            .cornerRadius(8)
-            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+        SecondaryButtonStyle().makeBody(configuration: configuration)
     }
 }
 
+/// Toast buttons are equal width.
 struct PushToastPrimaryStyle: ButtonStyle {
     let color: Color
-    private var labelColor: Color {
-        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return .white }
-        let brightness = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
-        return brightness > 0.6 ? .black : .white
-    }
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(labelColor)
-            .padding(.horizontal, 12).padding(.vertical, 11)
-            .frame(maxWidth: .infinity)
-            .background(color.opacity(configuration.isPressed ? 0.75 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+        PrimaryButtonStyle(color: color, fullWidth: true).makeBody(configuration: configuration)
     }
 }
 struct PushToastSecondaryStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 12).padding(.vertical, 11)
-            .frame(maxWidth: .infinity)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.primary.opacity(0.14), lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+        SecondaryButtonStyle(fullWidth: true).makeBody(configuration: configuration)
     }
 }
 
@@ -803,7 +661,7 @@ struct DatePickerSheet: View {
         return oneDay
     }()
 
-    private var accent: Color { config.accentColor }
+    private var accent: Color { config.pushPrimary }
 
     // Three quick-pick options. Each is clamped so we never offer a time past deadline.
     private var quickPicks: [(label: String, date: Date)] {
@@ -836,56 +694,44 @@ struct DatePickerSheet: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Remind me later")
                     .font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text("Choose when you'd like to be reminded about this update.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                    .font(.system(size: 13))
+                    .pushSecondary()
+                    .pushWrap()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if ctx.isManualTest && config.deadlineDate.map({ $0 <= Date() }) == true {
                 Text("Preview uses a sample deadline 7 days from now. Your saved policy is unchanged.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.caption).pushSecondary().pushWrap()
             }
 
-            // Quick-pick chips
-            HStack(spacing: 8) {
-                ForEach(0..<quickPicks.count, id: \.self) { i in
-                    Button {
-                        chosen = quickPicks[i].date
-                        ctx.noteAction("Quick schedule: " + quickPicks[i].label)
-                    } label: {
-                        Text(quickPicks[i].label)
-                            .font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+            // Quick-pick choice tiles (radio group)
+            if !quickPicks.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(0..<quickPicks.count, id: \.self) { i in
+                        ChoiceTile(title: quickPicks[i].label,
+                                   detail: tileDetail(quickPicks[i].date),
+                                   selected: isSameMinute(chosen, quickPicks[i].date),
+                                   tint: accent) {
+                            chosen = quickPicks[i].date
+                            ctx.noteAction("Quick schedule: " + quickPicks[i].label)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .background(
-                        Capsule().fill(
-                            isSameMinute(chosen, quickPicks[i].date)
-                                ? accent.opacity(0.15)
-                                : Color.primary.opacity(0.05)
-                        )
-                    )
-                    .overlay(
-                        Capsule().stroke(
-                            isSameMinute(chosen, quickPicks[i].date)
-                                ? accent
-                                : Color.primary.opacity(0.1),
-                            lineWidth: 1
-                        )
-                    )
                 }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Reminder time")
             }
 
             // Or pick exactly:
             VStack(alignment: .leading, spacing: 8) {
                 Text("Or pick exactly:")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .medium))
+                    .pushSecondary()
                 DatePicker("",
                            selection: $chosen,
                            in: reminderPickerRange(now: earliest, deadline: deadline),
@@ -894,24 +740,26 @@ struct DatePickerSheet: View {
                     .labelsHidden()
             }
 
-            if deadline <= earliest { Text("The deadline has passed; a later reminder is unavailable.").font(.caption).foregroundStyle(.orange) }
-            if !selectionError.isEmpty { Text(selectionError).font(.caption).foregroundStyle(.red) }
+            if deadline <= earliest { NoticeLine(text: "The deadline has passed; a later reminder is unavailable.", symbol: "exclamationmark.triangle.fill", tone: .amber) }
+            if !selectionError.isEmpty { NoticeLine(text: selectionError, symbol: "xmark.circle.fill", tone: .red) }
             // Confirmation
-            VStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("You'll be reminded on")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .pushSecondary()
                 Text(chosenFormatted)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(accent)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .pushWrap()
             }
-            .padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
 
             Text("Deadline: \(deadlineFormatted). Reminders must be scheduled before it.")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
+                .font(.system(size: 12))
+                .pushSecondary()
+                .pushWrap()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 10) {
                 Button("Cancel", action: onCancel)
@@ -930,8 +778,13 @@ struct DatePickerSheet: View {
         .onChange(of: chosen) { _, _ in selectionError = "" }
         .padding(20)
         .frame(width: 380)
-        .background(PopupSurface().clipShape(RoundedRectangle(cornerRadius:14)))
+        .background(PopupSurface().clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius:24, y:6)
+    }
+
+    private func tileDetail(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
     }
 
     private func isSameMinute(_ a: Date, _ b: Date) -> Bool {
@@ -939,35 +792,16 @@ struct DatePickerSheet: View {
     }
 }
 
-// A concise phase overview. Completed stages describe preparation, never claim
-// that the operating system installation has finished after reboot.
-struct UpdateStageTrack:View {
-    @EnvironmentObject var ctx:UIContext
-    let stage:Int
-    private let labels=["Download","Prepare","Restart"]
-    var body:some View {
-        HStack(spacing:10){
-            ForEach(0..<3){index in
-                HStack(spacing:6){
-                    Image(systemName:index<stage ? "checkmark.circle.fill":index==stage ? "circle.inset.filled":"circle")
-                        .foregroundStyle(index<=stage ? ctx.config.accentColor:Color.secondary.opacity(0.5))
-                    Text(labels[index]).foregroundStyle(index==stage ? Color.primary:Color.secondary)
-                }.font(.system(size:11,weight:index==stage ? .semibold:.medium))
-                if index<2 {Rectangle().fill(Color.primary.opacity(0.10)).frame(height:1)}
-            }
-        }.accessibilityElement(children:.combine)
-    }
-}
 struct UpdateGuidance:View {
     let text:String
     var symbol="powerplug.fill"
     var body:some View {
         HStack(alignment:.top,spacing:10){
-            Image(systemName:symbol).font(.system(size:13,weight:.medium)).padding(.top,2)
+            Image(systemName:symbol).font(.system(size:13,weight:.medium)).padding(.top,2).accessibilityHidden(true)
             Text(text).font(.system(size:12)).fixedSize(horizontal:false,vertical:true).lineSpacing(3)
             Spacer(minLength:0)
-        }.foregroundStyle(.secondary).padding(14)
+        }.pushSecondary().padding(14)
             .frame(maxWidth:.infinity,alignment:.leading)
-            .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
+            .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12,style:.continuous))
     }
 }
