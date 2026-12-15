@@ -297,7 +297,8 @@ struct ConfigCommand {
         if !EntraNudgeCommand.valid(config.entra) { issues.append("Invalid Entra registration policy ID, app paths, message, or working hours") }
         let approved = AppUpdatePolicy.ids(config.apps.approved)
         let catalogIDs = Set(AppCatalogStore.load().entries.map(\.id))
-        if !approved.allSatisfy({ id in id == "all" || catalogIDs.contains(id) }) || (config.apps.enabled && approved.isEmpty) { issues.append("apps.approved must contain supported, explicitly approved app IDs") }
+        // Ids written by earlier PUSH Admin builds ("chrome") validate as their catalog id.
+        if !approved.allSatisfy({ id in id == "all" || catalogIDs.contains(AppUpdatePolicy.canonicalAppID(id)) }) ||(config.apps.enabled && approved.isEmpty) { issues.append("apps.approved must contain supported, explicitly approved app IDs") }
         for id in approved {
             let deadline = config.apps.deadlineOverride(for:id)
             if !deadline.isEmpty && ISO8601DateFormatter().date(from:deadline) == nil { issues.append("Invalid app deadline for " + id) }
