@@ -7,6 +7,18 @@ set -euo pipefail
 products="$1"
 output="$2"
 packaging="$(cd "$(dirname "$0")" && pwd)"
+# Signing mode: set PUSH_CODESIGN_IDENTITY to a "Developer ID Application" identity
+# (name or SHA-1) to sign with hardened runtime and a secure timestamp. Unset (the
+# default) keeps the ad-hoc local test signature. PUSH_SIGNING_KEYCHAIN optionally
+# names the keychain that holds the identity. No entitlements are applied.
+sign_code() {
+    if [[ -n "${PUSH_CODESIGN_IDENTITY:-}" ]]; then
+        /usr/bin/codesign --force --sign "$PUSH_CODESIGN_IDENTITY" --options runtime --timestamp \
+            ${PUSH_SIGNING_KEYCHAIN:+--keychain "$PUSH_SIGNING_KEYCHAIN"} "$@"
+    else
+        /usr/bin/codesign --force --sign - --timestamp=none "$@"
+    fi
+}
 stage="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/push-package.XXXXXX")"
 trap '/bin/rm -rf "$stage"' EXIT
 base="$stage/payload/Library/Management/PUSH"
@@ -26,8 +38,8 @@ base="$stage/payload/Library/Management/PUSH"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$base/push-ui.app/Contents/Info.plist")" == PUSH.icns ]] || { echo 'The PUSH icon metadata is missing; rebuild the app.' >&2; exit 1; }
 [[ -f "$base/push-ui.app/Contents/Resources/PUSH.icns" ]] || exit 1
 /bin/chmod 755 "$base/push-cli"
-/usr/bin/codesign --force --sign - --timestamp=none "$base/push-cli"
-/usr/bin/codesign --force --sign - --timestamp=none "$base/push-ui.app"
+sign_code "$base/push-cli"
+sign_code "$base/push-ui.app"
 /usr/bin/codesign --verify --strict "$base/push-cli"
 /usr/bin/codesign --verify --deep --strict "$base/push-ui.app"
 # Dedicated, never-autostarted debug identity. Startup is routed to simulation
@@ -43,7 +55,7 @@ done
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.push.major-demo' "$info"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleName string PUSH Major Upgrade Demo' "$info"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string PUSH Major Upgrade Demo' "$info"
-/usr/bin/codesign --force --sign - --identifier com.push.major-demo --timestamp=none "$demo"
+sign_code --identifier com.push.major-demo "$demo"
 /usr/bin/codesign --verify --deep --strict "$demo"
 
 notice="$base/PUSH Notices.app"
@@ -57,7 +69,7 @@ done
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string com.push.notice' "$info"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleName string PUSH Notices' "$info"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string PUSH Notices' "$info"
-/usr/bin/codesign --force --sign - --identifier com.push.notice --timestamp=none "$notice"
+sign_code --identifier com.push.notice "$notice"
 /usr/bin/codesign --verify --deep --strict "$notice"
 
 printf '{"version":1,"minimumClient":"1.16.7"}\n' > "$base/user-request-protocol.json"

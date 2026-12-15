@@ -20,7 +20,20 @@ lipo -create "$stage/helper-arm64" "$stage/helper-x86_64" -output "$base/push-ta
 cp "$project/Resources/AppleHardwareCatalog.json" "$base/AppleHardwareCatalog.json"
 chmod 755 "$base/push-tahoe-readiness"
 chmod 644 "$base/AppleHardwareCatalog.json"
-codesign --force --sign - --timestamp=none "$base/push-tahoe-readiness"
+# Signing mode (see Packaging/build-local-package.sh): Developer ID Application with
+# hardened runtime + timestamp, and Developer ID Installer on this nested package.
+# Unset keeps the ad-hoc helper and the unsigned package.
+if [[ -n "${PUSH_CODESIGN_IDENTITY:-}" ]]; then
+    codesign --force --sign "$PUSH_CODESIGN_IDENTITY" --options runtime --timestamp \
+        ${PUSH_SIGNING_KEYCHAIN:+--keychain "$PUSH_SIGNING_KEYCHAIN"} "$base/push-tahoe-readiness"
+else
+    codesign --force --sign - --timestamp=none "$base/push-tahoe-readiness"
+fi
 codesign --verify --strict "$base/push-tahoe-readiness"
+pkg_sign=()
+if [[ -n "${PUSH_INSTALLER_IDENTITY:-}" ]]; then
+    pkg_sign=(--sign "$PUSH_INSTALLER_IDENTITY" --timestamp)
+    if [[ -n "${PUSH_SIGNING_KEYCHAIN:-}" ]]; then pkg_sign+=(--keychain "$PUSH_SIGNING_KEYCHAIN"); fi
+fi
 pkgbuild --root "$stage/payload" --ownership recommended --identifier com.push.tahoe.readiness \
-    --version 1.0.0 --install-location / "$project/Resources/PUSH-Tahoe-Readiness.pkg"
+    --version 1.0.0 --install-location / ${pkg_sign[@]+"${pkg_sign[@]}"} "$project/Resources/PUSH-Tahoe-Readiness.pkg"

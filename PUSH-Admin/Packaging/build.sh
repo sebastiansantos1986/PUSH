@@ -43,13 +43,25 @@ cp LICENSE "$output_dir/PUSH Admin.app/Contents/Resources/LICENSE"
 cp Resources/PUSH-NonCompliant.png "$output_dir/PUSH Admin.app/Contents/Resources/PUSH-NonCompliant.png"
 cp Resources/PUSH.icns "$output_dir/PUSH Admin.app/Contents/Resources/PUSH.icns"
 cp Resources/PUSHAdmin.icns "$output_dir/PUSH Admin.app/Contents/Resources/PUSHAdmin.icns"
-codesign --force --sign - --timestamp=none "$output_dir/PUSH Admin.app"
+# Signing mode (see Packaging/build-local-package.sh). Resources hold only data and
+# installer packages, so the bundle's one executable is signed with the bundle.
+if [[ -n "${PUSH_CODESIGN_IDENTITY:-}" ]]; then
+    codesign --force --sign "$PUSH_CODESIGN_IDENTITY" --options runtime --timestamp \
+        ${PUSH_SIGNING_KEYCHAIN:+--keychain "$PUSH_SIGNING_KEYCHAIN"} "$output_dir/PUSH Admin.app"
+else
+    codesign --force --sign - --timestamp=none "$output_dir/PUSH Admin.app"
+fi
 codesign --verify --deep --strict "$output_dir/PUSH Admin.app"
 mkdir -p "$build_dir/payload/Applications"
 ditto "$output_dir/PUSH Admin.app" "$build_dir/payload/Applications/PUSH Admin.app"
 pkgbuild --analyze --root "$build_dir/payload" "$build_dir/components.plist"
 plutil -replace 0.BundleIsRelocatable -bool NO "$build_dir/components.plist"
+pkg_sign=()
+if [[ -n "${PUSH_INSTALLER_IDENTITY:-}" ]]; then
+    pkg_sign=(--sign "$PUSH_INSTALLER_IDENTITY" --timestamp)
+    if [[ -n "${PUSH_SIGNING_KEYCHAIN:-}" ]]; then pkg_sign+=(--keychain "$PUSH_SIGNING_KEYCHAIN"); fi
+fi
 pkgbuild --root "$build_dir/payload" --component-plist "$build_dir/components.plist" \
     --ownership recommended --identifier com.push.admin.pkg --version 1.16.11 --install-location / \
-    "$output_dir/PUSH-Admin-1.16.11.pkg"
+    ${pkg_sign[@]+"${pkg_sign[@]}"} "$output_dir/PUSH-Admin-1.16.11.pkg"
 echo 'Built the companion app and package. Neither was launched or installed.'

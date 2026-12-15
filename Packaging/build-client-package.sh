@@ -17,8 +17,14 @@ cat > "$stage/resources/welcome.html" <<'HTML'
 <p>Installs PUSH 1.16.7 only. JamfCheckIn and PUSH Admin are not included. Existing JamfCheckIn installations are left unchanged.</p>
 <p>Installed PUSH policy, state, credentials and images are preserved. PUSH monitors remain paused until explicitly enabled by a configured workflow. This installer does not launch an upgrade, download macOS or restart the Mac.</p>
 <p>Self Service offers collect authorization when needed, show download and installer preparation progress, and display a final restart notice.</p>
-<p>Local testing build: ad-hoc signed apps and unsigned installer. Production signing and notarization remain separate.</p></body></html>
+</body></html>
 HTML
+if [[ -n "${PUSH_INSTALLER_IDENTITY:-}" ]]; then
+    signing_note='<p>Release build: Developer ID signed apps and installer, notarized by Apple.</p>'
+else
+    signing_note='<p>Local testing build: ad-hoc signed apps and unsigned installer. Production signing and notarization remain separate.</p>'
+fi
+sed -i '' "s#</body></html>#${signing_note}</body></html>#" "$stage/resources/welcome.html"
 cat > "$stage/Distribution.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
@@ -32,5 +38,13 @@ cat > "$stage/Distribution.xml" <<'XML'
 <pkg-ref id="com.push.pkg" version="1.16.7" onConclusion="none">push-engine.pkg</pkg-ref>
 </installer-gui-script>
 XML
-productbuild --distribution "$stage/Distribution.xml" --resources "$stage/resources" --package-path "$stage" "$output"
+if [[ -n "${PUSH_INSTALLER_IDENTITY:-}" ]]; then
+    # Signing mode: productsign the finished product archive with Developer ID Installer.
+    productbuild --distribution "$stage/Distribution.xml" --resources "$stage/resources" --package-path "$stage" "$stage/unsigned-client.pkg"
+    productsign --sign "$PUSH_INSTALLER_IDENTITY" --timestamp \
+        ${PUSH_SIGNING_KEYCHAIN:+--keychain "$PUSH_SIGNING_KEYCHAIN"} "$stage/unsigned-client.pkg" "$output"
+    pkgutil --check-signature "$output"
+else
+    productbuild --distribution "$stage/Distribution.xml" --resources "$stage/resources" --package-path "$stage" "$output"
+fi
 echo 'Built PUSH Client only. Nothing installed, launched or activated.'
