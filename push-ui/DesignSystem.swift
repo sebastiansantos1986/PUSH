@@ -580,7 +580,7 @@ enum StepState { case done, now, todo }
 
 /// Done / now / todo steps. `.update(stage:)` gives Download → Prepare → Restart.
 struct StepList: View {
-    struct Step: Identifiable { let id = UUID(); let title: String; let state: StepState }
+    struct Step: Identifiable { var id: String { title }; let title: String; let state: StepState }
     let steps: [Step]
     var axis: Axis = .vertical
     var tint: Color = PushPalette.primaryBlue
@@ -606,7 +606,9 @@ struct StepList: View {
             Text(step.title)
                 .font(.system(size: 13, weight: step.state == .now ? .semibold : .regular))
                 .foregroundStyle(step.state == .todo ? PushPalette.secondaryText : Color.primary)
+                .lineLimit(1)
         }
+        .fixedSize()   // a step name never wraps mid-word; the connector lines shrink instead
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(step.title), \(step.state == .done ? "done" : step.state == .now ? "in progress" : "not started")")
     }
@@ -620,7 +622,7 @@ struct StepList: View {
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                         row(step)
                         if index < steps.count - 1 {
-                            Rectangle().fill(Color.primary.opacity(0.14)).frame(height: 1)
+                            Rectangle().fill(Color.primary.opacity(0.14)).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
                         }
                     }
                 }
