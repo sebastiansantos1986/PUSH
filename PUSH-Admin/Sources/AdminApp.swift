@@ -281,10 +281,11 @@ struct PopupStudioPage: View {
     @State private var deferrals = 1
     @State private var revision = UUID()
     @State private var showLogoControls = false
+    @State private var appPreview: AppPromptPreviewKind = .grouped
     let states: [UIState] = [.updateRecovery, .softNudge, .hardBlock, .toast, .appUpdates, .entraRegistration, .downloading, .installing, .rebootNudge, .rebootForce, .rebooting, .preflightPower, .preflightDisk, .compliant, .error]
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            PageHeading(eyebrow: "Popup Studio", title: "See it before you deploy it.", subtitle: "Choose a popup below. Click its icon to add an image directly to the preview. Buttons are simulated.")
+            PageHeading(eyebrow: "Popup Studio", title: "See it before you deploy it.", subtitle: "Choose a popup below. Use Choose preview image… to add your logo to the preview. Buttons are simulated.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -293,6 +294,11 @@ struct PopupStudioPage: View {
                     }.pickerStyle(.menu)
                     Button("Choose preview image…") { store.choosePopupLogo() }
                     Button("Reset preview") { revision = UUID() }
+                }
+                if selected == .appUpdates {
+                    Picker("App window", selection: $appPreview) {
+                        ForEach(AppPromptPreviewKind.allCases) { kind in Text(kind.title).tag(kind) }
+                    }.pickerStyle(.menu).fixedSize()
                 }
                 HStack(spacing: 20) {
                     HStack {
@@ -316,7 +322,8 @@ struct PopupStudioPage: View {
             .fixedSize(horizontal:false, vertical:true)
             if store.document.problems.isEmpty {
                 StudioPreview(state: selected, yaml: store.previewYAML, progress: progress, deferrals: deferrals,
-                              logoData: store.previewLogoImageData, chooseLogo: {store.choosePopupLogo()})
+                              logoData: store.previewLogoImageData, chooseLogo: {store.choosePopupLogo()},
+                              appPreview: selected == .appUpdates ? appPreview : nil)
                     .id(PopupPreviewIdentity(revision:revision,yaml:store.previewYAML,imageData:store.document.logoImageData)).layoutPriority(1)
             } else {
                 ScrollView(.vertical) {
@@ -330,6 +337,7 @@ struct PopupStudioPage: View {
         .padding(24)
         .onChange(of: selected) { _, _ in revision = UUID() }
         .onChange(of: deferrals) { _, _ in revision = UUID() }
+        .onChange(of: appPreview) { _, _ in revision = UUID() }
     }
 }
 private struct PopupHeightKey: PreferenceKey {
@@ -348,10 +356,12 @@ struct StudioPreview: View {
     let previewProgress:Double
     let logoData: Data?
     let chooseLogo: () -> Void
-    init(state: UIState, yaml: String, progress: Double, deferrals: Int, logoData: Data?, chooseLogo: @escaping () -> Void, appNotices: [AppUpdateNotice]? = nil, entraNotice: EntraNotice? = nil, informationalToastMessage: String? = nil, recoveryNotice: RecoveryNotice? = nil, sampleCurrentVersion:String? = nil, forcedPreview:Bool = false, selfServicePreview:Bool = false, simulationAction:((String,Int32?,Bool)->Void)? = nil) {
+    let appPreview: AppPromptPreviewKind?
+    init(state: UIState, yaml: String, progress: Double, deferrals: Int, logoData: Data?, chooseLogo: @escaping () -> Void, appNotices: [AppUpdateNotice]? = nil, appPreview: AppPromptPreviewKind? = nil, entraNotice: EntraNotice? = nil, informationalToastMessage: String? = nil, recoveryNotice: RecoveryNotice? = nil, sampleCurrentVersion:String? = nil, forcedPreview:Bool = false, selfServicePreview:Bool = false, simulationAction:((String,Int32?,Bool)->Void)? = nil) {
         self.simulationAction=simulationAction;self.previewProgress=progress
         self.logoData = logoData
         self.chooseLogo = chooseLogo
+        self.appPreview = state == .appUpdates ? appPreview : nil
         var config = UIConfig.fromAdminYAML(yaml)
         config.previewCurrentVersion=sampleCurrentVersion
         if forcedPreview {config.update.deadline=ISO8601DateFormatter().string(from:Date().addingTimeInterval(-60))}
@@ -367,6 +377,10 @@ struct StudioPreview: View {
         context.recoveryNotice=recoveryNotice ?? RecoveryNotice.preview()
         if let entraNotice { context.entraNotice = entraNotice }
         if let appNotices { context.appUpdates = appNotices }
+        if state == .appUpdates, let appPreview {
+            context.appUpdates = appPreview.notices(from: appNotices ?? AppUpdateNotice.examples)
+            context.appPromptMode = appPreview.mode
+        }
         context.downloadProgress = progress
         context.downloadSubtitle = "SIMULATED · Downloading macOS… \(Int(progress * 100))%"
         context.errorMessage = "Preview: The installer could not be verified for the required version."
@@ -416,13 +430,32 @@ struct StudioPreview: View {
                 LinearGradient(colors:[Color.blue.opacity(0.15),Color.purple.opacity(0.12),Color.orange.opacity(0.09)],startPoint:.topLeading,endPoint:.bottomTrailing)
             }
         }
-        .onAppear { ctx.onPreviewAction = { state, action, code, automatic in
-            if let simulationAction {simulationAction(state,code,automatic)}
-            else if ctx.informationalToastMessage == nil {store.recordButtonCheck(state:state,action:action,code:code,automatic:automatic)}
-        } }
+        .onAppear {
+            ctx.onPreviewAction = { state, action, code, automatic in
+                if let simulationAction {simulationAction(state,code,automatic)}
+                else if ctx.informationalToastMessage == nil {store.recordButtonCheck(state:state,action:action,code:code,automatic:automatic)}
+            }
+            startAppProgressPreview()
+        }
         .onChange(of:previewProgress){_,value in ctx.downloadProgress=value;ctx.downloadSubtitle="SIMULATED · Progress \(Int(value*100))%"}
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.08)))
+    }
+    /// The progress window's hide and Done buttons only report what they would do.
+    /// The progress pictures start here (not in init) so only the shown preview runs a timer.
+    private func startAppProgressPreview() {
+        guard ctx.state == .appUpdates else { return }
+        let context = ctx
+        var hooks = AppProgressWindowHooks()
+        hooks.hide = { [weak context] in context?.noteAction("Hide progress window (the update would keep going)") }
+        hooks.close = { [weak context] in context?.noteAction("Done · progress window closed") }
+        context.progress.hooks = hooks
+        guard let appPreview, appPreview.showsProgress, !ctx.progress.active else { return }
+        if let document = appPreview.finishedDocument(for: ctx.appUpdates) {
+            ctx.progress.showSample(document, notices: ctx.appUpdates)
+        } else {
+            ctx.progress.simulate(.normal, notices: ctx.appUpdates, mode: ctx.appPromptMode)
+        }
     }
     @ViewBuilder private var popup: some View {
         switch ctx.state {

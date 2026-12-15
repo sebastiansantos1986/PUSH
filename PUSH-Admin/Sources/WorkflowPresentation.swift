@@ -51,9 +51,20 @@ struct PopupSimulation {
     mutating func previous(){index=max(0,index-1);elapsed=0}
     mutating func tick(_ seconds:Double){guard running,seconds.isFinite,seconds>0 else{return};elapsed+=min(seconds,8);if elapsed>=8{next()}}
     mutating func response(_ code:Int32,automatic:Bool){
-        guard [0,1,2,3,4,5,6,7].contains(code) else{return}
+        guard [0,1,2,3,4,5,6,7,8,9,10].contains(code) else{return}
         if !automatic {running=false}
-        message="SIMULATED: "+(code==0 ? "Install/continue selected. No system action sent.":code==1 ? "Later selected. No real deferral saved.":code==3 ? "Schedule confirmed. No real schedule saved.":code==5 ? "Timeout, not installation consent.":"Response \(code) recorded in this tour only.")
+        let detail:String
+        switch code {
+        case 0: detail = "Install/continue selected. No system action sent."
+        case 1: detail = "Later selected. No real deferral saved."
+        case 3: detail = "Schedule confirmed. No real schedule saved."
+        case 5: detail = "Timeout, not installation consent."
+        case 8: detail = "Quit & update selected. No app quit and nothing was updated."
+        case 9: detail = "In 5 minutes selected. No reminder was scheduled."
+        case 10: detail = "App did not quit. Nothing was updated."
+        default: detail = "Response \(code) recorded in this tour only."
+        }
+        message = "SIMULATED: " + detail
         // Responses are shown truthfully. Navigation/tour playback alone changes stages.
     }
 }

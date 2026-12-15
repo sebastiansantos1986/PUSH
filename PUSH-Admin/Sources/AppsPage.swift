@@ -11,6 +11,8 @@ private struct AppReport: Decodable {
 struct AppsPage: View {
     @EnvironmentObject var store: AdminStore
     @State private var refreshID = UUID()
+    @State private var appPreview: AppPromptPreviewKind = .grouped
+    @State private var appPreviewRevision = UUID()
     private var selected: [String] { AppUpdatePolicy.ids(store.document.value("apps.approved") ?? "") }
     private var report: AppReport? {
         guard let data = FileManager.default.contents(atPath:"/Library/Management/PUSH/apps-state.json") else { return nil }
@@ -93,9 +95,15 @@ struct AppsPage: View {
                 }
                 AdminCard {
                     Label("Preview the user experience",systemImage:"rectangle.on.rectangle").font(.headline)
-                    Text("Sample data. Buttons are simulated and never update software.").font(.caption).foregroundStyle(.secondary)
-                    StudioPreview(state:.appUpdates,yaml:store.document.yaml,progress:0,deferrals:0,logoData:store.document.logoImageData,chooseLogo:{store.choosePopupLogo()},appNotices:store.document.appPreviewNotices())
-                        .id(store.document.yaml).frame(height:560)
+                    Text("Sample data. Buttons are simulated: no app quits, nothing is downloaded or updated. Update and Quit & update play a simulated progress run.").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Picker("Window",selection:$appPreview) {
+                            ForEach(AppPromptPreviewKind.allCases) { kind in Text(kind.title).tag(kind) }
+                        }.pickerStyle(.menu).fixedSize()
+                        Button("Replay") { appPreviewRevision = UUID() }
+                    }
+                    StudioPreview(state:.appUpdates,yaml:store.document.yaml,progress:0,deferrals:0,logoData:store.document.logoImageData,chooseLogo:{store.choosePopupLogo()},appNotices:store.document.appPreviewNotices(),appPreview:appPreview)
+                        .id(store.document.yaml + appPreview.rawValue + appPreviewRevision.uuidString).frame(height:620)
                 }
                 AdminCard {
                     Label("Discovery & downloads",systemImage:"arrow.down.circle").font(.headline)
