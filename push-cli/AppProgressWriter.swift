@@ -39,7 +39,22 @@ final class AppProgressWriter {
               AppProgressWriter.prepare(directory) else { return nil }
         self.session = session.uppercased()
         self.directory = directory
-        self.rows = rows
+        // push-ui shows its own copy of each name; the file only needs one the validator
+        // accepts. Bundle names can carry bidi/format marks (WhatsApp's starts with
+        // U+200E) that would otherwise get every document refused.
+        self.rows = rows.map { row in
+            var safe = row
+            safe.name = AppProgressWriter.safeName(row.name, id: row.id)
+            return safe
+        }
+    }
+
+    /// The name without control or format characters, at most 80 characters; the id if nothing is left.
+    static func safeName(_ name: String, id: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        for scalar in name.unicodeScalars where !AppProgressText.hasControl(String(scalar)) { scalars.append(scalar) }
+        let kept = String(String(scalars).trimmingCharacters(in: .whitespaces).prefix(80))
+        return kept.isEmpty ? id : kept
     }
 
     deinit { timer?.cancel() }
@@ -52,6 +67,9 @@ final class AppProgressWriter {
     /// Files left by earlier runs (older than an hour) are removed.
     static func prepare(_ directory: String) -> Bool {
         let fm = FileManager.default
+        // Root: the parent chain first. chown/chmod below follow symlinks, so nobody
+        // but root may be able to swap the folder between lstat and those calls.
+        if getuid() == 0 { guard rootOwnedChain((directory as NSString).deletingLastPathComponent) else { return false } }
         var info = stat()
         if lstat(directory, &info) != 0 {
             do { try fm.createDirectory(atPath: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755]) }

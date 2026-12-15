@@ -85,7 +85,9 @@ struct PopupCommand {
             if let e = argValue("--error", in: args) { cmd += " --error " + shellArgument(e) }
         }
 
-        shell("pkill -x push-ui 2>/dev/null || true")
+        // Close earlier previews only (they carry --manual-test). A real prompt or an
+        // app-update progress window that is open right now keeps running.
+        shell("pkill -f '[p]ush-ui .*--manual-test' 2>/dev/null || true")
         Thread.sleep(forTimeInterval: 0.3)
 
         // Manual tests wait for the actual button result. They never invoke an install.

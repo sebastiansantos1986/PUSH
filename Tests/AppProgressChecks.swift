@@ -190,6 +190,13 @@ func runAppProgressChecks(scratch: URL, _ check: (Bool, String) -> Void) {
         writer.discard()
         check(lstat(path, &info) != 0, "discard removes a progress file nobody follows")
     } else { check(false, "the progress writer prepares a scratch folder") }
+    let marked = AppProgressRow(id: "acme-chat", name: "\u{200E}Acme Chat", from: "1.0", to: "1.1", state: .waiting, percent: nil, message: nil)
+    if let bidi = AppProgressWriter(rows: [marked], session: other, directory: writeFolder.path) {
+        bidi.begin()
+        let written = AppProgressPaths.readTrusted(session: other, directory: writeFolder.path, ownerUID: me).flatMap { AppProgressValidator.decode($0, session: other) }
+        check(written?.rows.first?.name == "Acme Chat", "an app name with a bidi mark still gives a valid progress document")
+        bidi.discard()
+    } else { check(false, "the progress writer accepts an app name with a bidi mark") }
     check(AppProgressWriter.finalState(.current, detail: nil).1 == AppProgressText.alreadyCurrent && AppProgressWriter.finalState(.open, detail: nil).0 == .skippedOpen
           && AppProgressWriter.finalState(.deferred, detail: "x").0 == .skipped && AppProgressWriter.finalState(.updated(from: "1.0", to: "1.1"), detail: nil).0 == .done,
           "update results map to final row states")
