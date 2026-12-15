@@ -100,6 +100,8 @@ struct PreviewGallery: View {
             Item("scheduler sheet", view: schedulerSample(minor)),
             Item("deferral reason sheet", view: reasonSample(minor)),
             Item("app rows · progress / failed (design sample)", view: appRowSamples),
+            Item("app update progress · running", view: progressSample(minor, finished: false)),
+            Item("app update progress · finished", view: progressSample(minor, finished: true)),
             Item("standalone notice", view: StandaloneNoticeView(notice: SinglePopupNotice(title: "A message from Your IT Team", message: "Please save your work before leaving today. **Acme** offices restart at 7 PM.", style: "warning", timeout: 0, debug: true), scrollContent: false) { _ in }.frame(width: 440)),
             Item("major upgrade demo", view: MajorUpgradeDemoView(embedded: true).frame(width: 480)),
         ]
@@ -126,6 +128,22 @@ struct PreviewGallery: View {
         .frame(width: 380)
         .background(PanelBackground(surface: PanelSurface(frosted: frosted)))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// The window prompts turn into after Update / Quit & update (sample rows only).
+    private func progressSample(_ cfg: UIConfig, finished: Bool) -> some View {
+        let ctx = make(.appUpdates, cfg)
+        let apps = AppUpdateNotice.examples
+        func row(_ app: AppUpdateNotice, _ state: AppProgressState, percent: Int? = nil, message: String? = nil) -> AppProgressRow {
+            AppProgressRow(id: app.id, name: app.name, from: app.installed, to: app.target, state: state, percent: percent, message: message)
+        }
+        let rows: [AppProgressRow] = finished
+            ? [row(apps[0], .done), row(apps[1], .skippedOpen), row(apps[2], .failed, message: "The download didn't match the publisher's signature")]
+            : [row(apps[0], .downloading, percent: 42), row(apps[1], .skippedOpen), row(apps[2], .waiting)]
+        let document = AppProgressDocument(version: AppProgressDocument.currentVersion, session: UUID().uuidString, sequence: 1,
+                                           finished: finished, rows: rows, note: nil)
+        ctx.progress.showSample(document, notices: apps)
+        return AppProgressCard(model: ctx.progress).environmentObject(ctx)
     }
 
     @ViewBuilder private func render(_ ctx: UIContext) -> some View {

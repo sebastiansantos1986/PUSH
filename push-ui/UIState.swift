@@ -97,6 +97,10 @@ class UIContext: ObservableObject {
     var appUpdates: [AppUpdateNotice] = AppUpdateNotice.examples
     /// Grouped prompt, single-app "needs to close" prompt, or a completion toast.
     var appPromptMode: AppPromptMode = .prompt
+    /// Set by push-cli (--progress-session): after Update / Quit & update this window
+    /// stays open and follows that session's root-owned progress file.
+    var progressSession: String?
+    let progress = AppProgressModel()
     var diskAvailableGB: Double = 8.5
     var diskRequiredGB:  Double = 25.0
     var errorMessage:    String = "An unexpected error occurred."
@@ -127,20 +131,51 @@ class UIContext: ObservableObject {
     func exit(_ code: PushExitCode, automatic: Bool = false) {
         popupUIExit(code.rawValue)
     }
+
+    /// Update / Quit & update in the app prompts. The choice is recorded at once (the
+    /// receipt push-cli waits for, naming the progress session), then this same
+    /// window turns into the progress view instead of closing. Without a session to
+    /// follow (older push-cli) it closes exactly as before. Previews simulate a run.
+    func handOff(_ code: PushExitCode) {
+        if let session = progressSession, AppProgressPaths.isValidSession(session) {
+            guard writePopupReceipt(code.rawValue, progressSession: session) else { exit(code); return }
+            popupReceiptHandedOff = true
+            progress.follow(session: session, notices: appUpdates, mode: appPromptMode)
+            return
+        }
+        if isManualTest {
+            // Report the preview choice to `push-cli apps preview`, then simulate.
+            if writePopupReceipt(code.rawValue) { popupReceiptHandedOff = true }
+            progress.simulate(.normal, notices: appUpdates, mode: appPromptMode)
+            return
+        }
+        exit(code)
+    }
 }
 
 // Only ordinary popup mode uses this receipt. Credential helpers retain their
 // private pipe protocol and never use LaunchServices or result files.
-func popupUIExit(_ code:Int32)->Never {
+
+/// True once an app prompt recorded its choice and kept its window open for the
+/// progress view. From then on nothing push-ui does is a choice: closing the window,
+/// Done, Esc, quitting or the controller folder disappearing write no receipt.
+var popupReceiptHandedOff = false
+
+/// Writes the attempt-bound receipt without exiting. Returns false when this
+/// process was not launched with a valid ready/result pair.
+@discardableResult
+func writePopupReceipt(_ code:Int32, progressSession:String? = nil)->Bool {
     let arguments=CommandLine.arguments
     func value(_ flag:String)->String? {guard let i=arguments.firstIndex(of:flag),i+1<arguments.count else{return nil};return arguments[i+1]}
-    if let ready=value("--ready-file"),let result=value("--result-file") {
-        let directory=URL(fileURLWithPath:ready).deletingLastPathComponent()
-        if URL(fileURLWithPath:ready).lastPathComponent=="ready",URL(fileURLWithPath:result)==directory.appendingPathComponent("result"),directory.lastPathComponent.hasPrefix("push-ui-session-"),
-           let info=try? FileManager.default.attributesOfItem(atPath:directory.path),(info[.ownerAccountID] as? NSNumber)?.uint32Value==getuid(),(info[.posixPermissions] as? NSNumber)?.intValue==0o700,
-           let data=try? JSONEncoder().encode(PopupResultReceipt(version:1,session:directory.lastPathComponent,code:code)) {
-            try? data.write(to:URL(fileURLWithPath:result),options:.atomic)
-        }
-    }
+    guard let ready=value("--ready-file"),let result=value("--result-file") else{return false}
+    let directory=URL(fileURLWithPath:ready).deletingLastPathComponent()
+    guard URL(fileURLWithPath:ready).lastPathComponent=="ready",URL(fileURLWithPath:result)==directory.appendingPathComponent("result"),directory.lastPathComponent.hasPrefix("push-ui-session-"),
+          let info=try? FileManager.default.attributesOfItem(atPath:directory.path),(info[.ownerAccountID] as? NSNumber)?.uint32Value==getuid(),(info[.posixPermissions] as? NSNumber)?.intValue==0o700,
+          let data=try? JSONEncoder().encode(PopupResultReceipt(version:1,session:directory.lastPathComponent,code:code,progressSession:progressSession)) else{return false}
+    do {try data.write(to:URL(fileURLWithPath:result),options:.atomic);return true} catch {return false}
+}
+
+func popupUIExit(_ code:Int32)->Never {
+    if !popupReceiptHandedOff {_ = writePopupReceipt(code)}
     Foundation.exit(code)
 }

@@ -60,6 +60,9 @@ OPTIONS
   --disk-available <n>      Available disk GB
   --disk-required <n>       Required disk GB
   --error <message>         Error message text
+  --apps-mode <mode>        appUpdates: prompt, quit, done, doneQuiet (progress: preview only)
+  --progress-session <id>   appUpdates: after Update / Quit & update, stay open and show
+                            root's progress file for this session (a UUID)
 
 EXIT CODES
   0   Install / power detected / restart
@@ -103,7 +106,9 @@ if let ready=argVal("--ready-file"),argVal("--result-file") != nil {
     let controller=URL(fileURLWithPath:ready).deletingLastPathComponent().path
     guard FileManager.default.fileExists(atPath:controller) else {fputs("[PUSH UI] Controller directory is missing; refusing an orphan popup.\n",stderr);popupUIExit(99)}
     Timer.scheduledTimer(withTimeInterval:1,repeats:true){_ in
-        if !FileManager.default.fileExists(atPath:controller){popupUIExit(2)}
+        // After an app prompt handed off its choice, push-cli removes the controller
+        // folder and goes on updating; this window then follows the progress file.
+        if !popupReceiptHandedOff && !FileManager.default.fileExists(atPath:controller){popupUIExit(2)}
     }
 }
 
@@ -143,6 +148,17 @@ if state == .appUpdates {
     }
     // The single-app prompt is only for exactly one app that is open.
     if context.appPromptMode == .quit && (context.appUpdates.count != 1 || !context.appUpdates[0].isOpen) { popupUIExit(PushExitCode.error.rawValue) }
+    // A session ID (UUID) only; push-ui derives the root-owned file path from it.
+    if let session = argVal("--progress-session") {
+        guard AppProgressPaths.isValidSession(session), context.appPromptMode == .prompt || context.appPromptMode == .quit else { popupUIExit(PushExitCode.error.rawValue) }
+        context.progressSession = session
+    }
+    // `push-cli apps preview progress`: a simulated run, preview only.
+    if context.appPromptMode == .progress {
+        guard context.isManualTest else { popupUIExit(PushExitCode.error.rawValue) }
+        let kind = AppProgressSimulation.Kind(rawValue: argVal("--apps-simulate") ?? "normal") ?? .normal
+        context.progress.simulate(kind, notices: context.appUpdates, mode: .progress)
+    }
 }
 
 if args.contains("--quick-restart")      { context.quickRestart     = true }
@@ -406,6 +422,17 @@ private struct WindowConfigurator: NSViewRepresentable {
         }
 
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // App-update progress: Esc / Cmd-W / Cmd-Q hide the window (the update
+            // keeps going), close it once the run is over, and do nothing while an
+            // app is being swapped. Never a choice.
+            if context.progress.active {
+                let command = event.modifierFlags.contains(.command)
+                if event.keyCode == 53 || (command && (event.keyCode == 12 || event.keyCode == 13)) {
+                    context.progress.hideRequested()
+                    return nil
+                }
+                return event
+            }
             let isForcedInstall = context.forcedInstall
                 || context.state == .downloading
                 || context.state == .installing
@@ -519,6 +546,33 @@ private final class PopupWindowPresenter:NSObject,NSApplicationDelegate,NSWindow
         let fit=hosting.fittingSize
         if fit.height.isFinite && fit.height>1 {window.setContentSize(NSSize(width:width,height:fit.height))}
         window.center();window.makeKeyAndOrderFront(nil);window.orderFrontRegardless();NSApp.activate(ignoringOtherApps:true)
+        if context.state == .appUpdates {
+            context.progress.hooks = AppProgressWindowHooks(
+                hide: { [weak window] in window?.orderOut(nil) },
+                show: { [weak window] in
+                    window?.makeKeyAndOrderFront(nil)
+                    window?.orderFrontRegardless()
+                },
+                refit: { [weak self] in self?.refitToContent() },
+                // Closing after the choice is never a new choice (popupUIExit writes no receipt then).
+                close: { popupUIExit(PushExitCode.dismiss.rawValue) })
+        }
+    }
+    /// The progress view grows and shrinks; keep the toast's anchored edge on screen.
+    private func refitToContent() {
+        guard let window = panel, let content = window.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let fit = content.fittingSize
+        guard fit.height.isFinite, fit.height > 1 else { return }
+        var frame = window.frame
+        let top = frame.maxY
+        frame.size.height = fit.height
+        if context.config.toast.position.hasPrefix("top") { frame.origin.y = top - fit.height }
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            if frame.maxY > visible.maxY { frame.origin.y = visible.maxY - frame.height }
+            if frame.minY < visible.minY { frame.origin.y = visible.minY }
+        }
+        window.setFrame(frame, display: true)
     }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {terminationGuard.applicationShouldTerminate(sender)}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}

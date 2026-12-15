@@ -1130,15 +1130,29 @@ struct RebootForceView: View {
 // MARK: - Grouped application update toast
 // Developer: Sebastian Santos
 // Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
-// One window, four modes (AppPromptMode): the grouped prompt, the single-app
-// "needs to close" prompt, and the completion toasts after an update.
+// One window, several modes (AppPromptMode): the grouped prompt, the single-app
+// "needs to close" prompt, the completion toasts after a quiet update, and the
+// progress view the prompts turn into after Update / Quit & update.
 struct AppUpdatesToast: View {
     @EnvironmentObject var ctx: UIContext
+    var body: some View { AppUpdatesModeView(progress: ctx.progress) }
+}
+
+/// Observes the progress model directly: a nested ObservableObject does not
+/// refresh views that only observe UIContext.
+struct AppUpdatesModeView: View {
+    @EnvironmentObject var ctx: UIContext
+    @ObservedObject var progress: AppProgressModel
     @ViewBuilder var body: some View {
-        switch ctx.appPromptMode {
-        case .prompt: AppUpdatesPromptCard()
-        case .quit: AppQuitPromptCard()
-        case .done, .doneQuiet: AppUpdatedToastCard(quiet: ctx.appPromptMode == .doneQuiet)
+        if progress.active {
+            AppProgressCard(model: progress)
+        } else {
+            switch ctx.appPromptMode {
+            case .prompt: AppUpdatesPromptCard()
+            case .quit: AppQuitPromptCard()
+            case .done, .doneQuiet: AppUpdatedToastCard(quiet: ctx.appPromptMode == .doneQuiet)
+            case .progress: AppProgressCard(model: progress)
+            }
         }
     }
 }
@@ -1193,7 +1207,8 @@ struct AppUpdatesPromptCard: View {
             HStack(spacing: 10) {
                 Button("Later") { ctx.exit(.defer_) }.buttonStyle(PushToastSecondaryStyle())
                 if let primaryTitle {
-                    Button(primaryTitle) { ctx.exit(.install) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                    // The window stays open and shows the update (see AppProgressView.swift).
+                    Button(primaryTitle) { ctx.handOff(.install) }.buttonStyle(PushToastPrimaryStyle(color: accent))
                 }
             }
         }
@@ -1219,9 +1234,9 @@ struct AppQuitPromptCard: View {
     }
 
     private func quitAndUpdate() {
-        if ctx.isManualTest { ctx.exit(.quitAndUpdate); return }
+        if ctx.isManualTest { ctx.handOff(.quitAndUpdate); return }
         let copies = runningCopies()
-        if copies.isEmpty { ctx.exit(.quitAndUpdate); return }
+        if copies.isEmpty { ctx.handOff(.quitAndUpdate); return }
         quitting = true
         waited = 0
         for copy in copies { _ = copy.terminate() }   // graceful only; never forceTerminate()
@@ -1258,7 +1273,13 @@ struct AppQuitPromptCard: View {
                 NoticeLine(text: "PREVIEW · No app will quit and nothing will be updated.", symbol: "eye", tone: .blue)
             }
             if let app {
-                AppUpdateRow(app: app, tint: accent)
+                if quitting && !stillOpen {
+                    // Same row as the progress view: "Quitting…" until the app has quit.
+                    AppProgressRowView(row: AppProgressRow(id: app.id, name: app.name, from: app.installed, to: app.target, state: .quitting, percent: nil, message: nil),
+                                       icon: InstalledAppIconLoader.icon(for: app), tint: accent)
+                } else {
+                    AppUpdateRow(app: app, tint: accent)
+                }
             }
             if stillOpen {
                 NoticeLine(text: AppUpdateWording.quitTimedOut(app?.name ?? "The app"), symbol: "exclamationmark.triangle.fill", tone: .amber)
@@ -1283,7 +1304,7 @@ struct AppQuitPromptCard: View {
         .onReceive(tick) { _ in
             guard quitting, !stillOpen else { return }
             waited += 0.5
-            if runningCopies().isEmpty { ctx.exit(.quitAndUpdate); return }
+            if runningCopies().isEmpty { quitting = false; ctx.handOff(.quitAndUpdate); return }
             if waited >= AppUpdatePromptPolicy.quitWaitSeconds { stillOpen = true }
         }
     }
