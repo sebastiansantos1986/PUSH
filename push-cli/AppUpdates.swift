@@ -643,10 +643,14 @@ struct AppUpdatesCommand {
             AppPatchState.writeReport(entries, state, catalogVersion:catalogVersion)
             RuntimeHealthScope.phase("updating","Updating closed app: " + entry.name)
             var release: ResolvedRelease?
+            var servedBefore: String?
             do {
                 progress?.set(entry.id, .downloading)
                 let resolved = try AppReleaseResolver.resolve(entry, osVersion:osVersion, arm64:arm64, installedFeed:installed.sparkleFeed)
                 release = resolved
+                // Fingerprint the download before fetching it: a file the vendor swaps while a
+                // large package downloads then reads as changed (offered again), never as unchanged.
+                servedBefore = resolved.fingerprint ?? AppNetwork.fingerprint(resolved.url)
                 var onStep: AppPatchProgress? = nil
                 if let progress {
                     let id = entry.id
@@ -668,11 +672,13 @@ struct AppUpdatesCommand {
                     record.lastError = nil; record.retryAfter = nil
                     if AppVersion(record.target) == nil { record.target = record.installed }
                     AppPatchState.mark(&record, .upToDate, refusal.localizedDescription)
-                    if case let .notNewer(candidate, _) = refusal, AppVersion(record.target) != nil,
+                    // Only a refusal of the downloaded file counts: when the update-time lookup itself was
+                    // not newer, nothing was downloaded and the download may already serve the target.
+                    let fromDownload = release.map { r in r.version.map { v in AppBundleVersion.isUpgrade(v, over:installed.version) } ?? true } ?? false
+                    if case let .notNewer(candidate, _) = refusal, fromDownload, AppVersion(record.target) != nil,
                        AppBundleVersion.isUpgrade(.init(short:record.target, build:nil), over:installed.version) {
                         // The lookup is ahead of the download: remember both so PUSH stops re-offering it.
-                        let fingerprint = release.flatMap { AppNetwork.fingerprint($0.url) }
-                        let memory = AppServedMemory(lookedUp:record.target, served:candidate, fingerprint:fingerprint, checkedAt:Date())
+                        let memory = AppServedMemory(lookedUp:record.target, served:candidate, fingerprint:servedBefore, checkedAt:Date())
                         record.notNewer = memory
                         AppPatchState.mark(&record, .upToDate, AppNotNewerPolicy.detail(memory))
                     }
