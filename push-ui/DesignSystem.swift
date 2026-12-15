@@ -405,6 +405,24 @@ struct Chip: View {
     }
 }
 
+/// A wrapping single-line status message in a tone colour (errors, warnings).
+struct NoticeLine: View {
+    let text: String
+    var symbol: String? = nil
+    var tone: PushTone = .red
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            Text(text).pushWrap()
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(tone.chipText(scheme))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A row of chips that falls back to two lines when the panel is too narrow.
 struct ChipRow<Content: View>: View {
     @ViewBuilder let content: () -> Content
@@ -733,7 +751,7 @@ struct ChoiceTile: View {
                     Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                         .foregroundStyle(selected ? tint : PushPalette.secondaryText)
                         .accessibilityHidden(true)
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2).pushWrap()
                 }
                 Text(detail).font(.system(size: 11)).pushSecondary().lineLimit(2).pushWrap()
             }
