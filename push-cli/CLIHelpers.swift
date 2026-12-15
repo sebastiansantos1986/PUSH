@@ -450,13 +450,14 @@ func resolveUIBinary() -> String {
 
 /// Closes open PUSH popups before a new one is shown, but leaves an app-update
 /// progress window alone: it closes itself when the update finishes, and killing it
-/// would hide the result from the user. No shell is used.
+/// would hide the result from the user. No shell is used. `-ww`: without a terminal
+/// macOS ps cuts args at 79 columns, and --progress-session follows the long payload.
 func closePopupWindows() {
     let (pids, status) = runTool("/usr/bin/pgrep", ["-x", "push-ui"], timeout: 10, discardStderr: true)
     guard status == 0 else { return }
     for line in pids.split(separator: "\n") {
         guard let pid = Int32(line.trimmingCharacters(in: .whitespaces)), pid > 1 else { continue }
-        let (args, ok) = runTool("/bin/ps", ["-o", "args=", "-p", String(pid)], timeout: 10, discardStderr: true)
+        let (args, ok) = runTool("/bin/ps", ["-ww", "-o", "args=", "-p", String(pid)], timeout: 10, discardStderr: true)
         if ok == 0 && args.contains("--progress-session") { continue }
         kill(pid, SIGTERM)
     }

@@ -310,13 +310,18 @@ enum AppNetwork {
         // Large vendor packages (Microsoft's are about 1 GB) often meet a Wi-Fi blip.
         // A dropped connection is retried twice, starting over each time; every other
         // error (size cap, bad status, insecure redirect) fails at once.
+        // All attempts share the one `timeout` budget, so a slow link that hits the
+        // whole-download limit (also reported as .timedOut) is not run three times over.
+        let deadline = Date().addingTimeInterval(timeout)
         var attempt = 0
         while true {
             attempt += 1
+            let remaining = max(1, deadline.timeIntervalSinceNow)
             do {
-                _ = try SecureTransfer(maxBytes: maxBytes, destination: destination, onProgress: progress).run(request(url), timeout: timeout)
+                _ = try SecureTransfer(maxBytes: maxBytes, destination: destination, onProgress: progress).run(request(url), timeout: remaining)
                 return
-            } catch let error as URLError where attempt < 3 && AppNetwork.isTransient(error) {
+            } catch let error as URLError where attempt < 3 && AppNetwork.isTransient(error)
+                                               && deadline.timeIntervalSinceNow > (attempt == 1 ? 5 : 20) + 60 {
                 try? FileManager.default.removeItem(at: destination)
                 cliPrint("  · Connection dropped (" + error.localizedDescription + "); retrying download (\(attempt + 1) of 3)")
                 Thread.sleep(forTimeInterval: attempt == 1 ? 5 : 20)
