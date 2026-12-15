@@ -102,7 +102,7 @@ func runAppPromptChecks(fixtures: URL, _ check: (Bool, String) -> Void) {
 
     // MARK: Still closed right before replacing (the user may reopen it after Quit & update)
     var reopenedEntry = acme
-    reopenedEntry.blockingProcesses = ["launchd"]   // always running on macOS: stands in for a reopened app
+    reopenedEntry.blockingProcesses = ["logd"]   // always running on macOS and never our ancestor (pgrep skips its own ancestors, e.g. launchd)
     let reopenedInfo = InstalledAppInfo(url: URL(fileURLWithPath: "/Applications/Acme Widget.app"), name: "Acme Widget", bundleID: "com.acme.widget",
                                         version: .init(short: "1.0", build: nil), executable: "Acme Widget", sparkleFeed: nil, sparkleKey: nil, minimumOS: nil,
                                         owner: 0, group: 0, mode: 0o755, isAppStore: false)
