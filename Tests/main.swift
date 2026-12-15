@@ -382,11 +382,13 @@ let notices = try JSONEncoder().encode(AppUpdateNotice.examples).base64EncodedSt
 check(AppUpdateNotice.decodePayload(notices)?.count == 3 && AppUpdateNotice.decodePayload("invalid") == nil, "grouped toast payload validates")
 check(AppUpdateNotice.decodePayload(String(repeating:"A",count:9000)) == nil, "oversized toast payload rejected")
 let catalogNotice = AppUpdateNotice(id:"slack",name:"Slack",installed:"4.41.97",target:"latest",deadline:"")
-check(AppUpdateNotice.decodePayload(try JSONEncoder().encode([catalogNotice]).base64EncodedString())?.first?.id == "slack", "toast shows any well-formed catalog app, including a not-yet-known version")
+let catalogPayload = try JSONEncoder().encode([catalogNotice]).base64EncodedString()
+check(AppUpdateNotice.decodePayload(catalogPayload)?.first?.id == "slack", "toast shows any well-formed catalog app, including a not-yet-known version")
 for bad in [AppUpdateNotice(id:"../evil",name:"Evil",installed:"1.0",target:"2.0",deadline:""),
             AppUpdateNotice(id:"slack",name:"Line\nbreak",installed:"1.0",target:"2.0",deadline:""),
             AppUpdateNotice(id:"slack",name:"Slack",installed:"1.0;rm",target:"2.0",deadline:"")] {
-    check(AppUpdateNotice.decodePayload(try JSONEncoder().encode([bad]).base64EncodedString()) == nil, "toast rejects malformed identity, name or version: " + bad.id)
+    let badPayload = try JSONEncoder().encode([bad]).base64EncodedString()
+    check(AppUpdateNotice.decodePayload(badPayload) == nil, "toast rejects malformed identity, name or version: " + bad.id)
 }
 check(popupResultMessage(state:"appUpdates",exitCode:0) == "User chose Update Closed Apps", "app preview reports the actual update button")
 check(popupResultMessage(state:"appUpdates",exitCode:1) == "User chose Later", "app Later stays distinct from an update request")
