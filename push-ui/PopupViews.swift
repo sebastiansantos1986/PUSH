@@ -1248,11 +1248,9 @@ struct AppQuitPromptCard: View {
                   surface: ctx.panelSurface,
                   accessibilityName: "Application update") {
             HStack(alignment: .top, spacing: 12) {
-                if let app {
-                    InstalledAppIcon(notice: app, size: PushMetrics.toastIcon)
-                } else {
-                    IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
-                }
+                // The app's own icon is in the row below; the header uses the PUSH tile
+                // so the same icon isn't shown twice.
+                IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     ToastSourceLine(appName: PushBrand.appName(ctx.config))
                     Text(AppUpdateWording.quitTitle(app?.name ?? "This app"))

@@ -91,7 +91,7 @@ After 0 or 8, push-ui writes the receipt **and keeps running** (the window turns
 
 Approved design, in the same toast-style window as the prompt:
 
-- **Header** `Updating N apps` (or `Updating Microsoft Outlook` for one), `One at a time · 1 of 2 finished`.
+- **Header** `Updating N apps` (or `Updating Microsoft Outlook` for one), `One app at a time · 1 of 2 finished` (one app: `This usually takes a few minutes`). The header always uses the PUSH tile; each app's own icon is in its row.
 - **One row per app** with its own icon, name, `old → new` and a live state: `Waiting` · `Quitting…` · `Downloading 42%` with a bar (an indeterminate bar when the server gives no size) · `Verifying` · `Installing` · `Done ✓` (or `Already up to date`) · `Open — skipped` · `Not updated — PUSH tries again later` · `Failed — <short reason>`.
 - **Final state** `All done`, or `Updated 1 of 2` with a summary (`1 updated · 1 failed — left as they were`) and a single **Done** button. After Quit & update the app is reopened (as the user) before the final state, which then adds `Microsoft Outlook is open again.`
 - **Hiding.** While the run is going, the X button, Esc, Cmd-W and Cmd-Q only *hide* the window: the update keeps going and the window comes back by itself with the final state. The footnote says so: "You can keep working. Hide this window if you like — it comes back when the updates finish."

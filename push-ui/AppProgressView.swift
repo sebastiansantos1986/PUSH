@@ -181,7 +181,8 @@ struct AppProgressCard: View {
         if finished { return AppProgressWording.finalDetail(rows, note: model.tracker?.note) }
         let total = rows.filter { $0.state != .skippedOpen }.count
         let over = rows.filter { $0.state.isFinal && $0.state != .skippedOpen }.count
-        return "One at a time · \(over) of \(total) finished"
+        if total <= 1 { return over == 0 ? "This usually takes a few minutes" : "Finishing up" }
+        return "One app at a time · \(over) of \(total) finished"
     }
 
     @ViewBuilder private var headerIcon: some View {
@@ -189,8 +190,6 @@ struct AppProgressCard: View {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: .amber, size: PushMetrics.toastIcon)
         } else if finished {
             IconTile(symbol: "checkmark", tone: allDone ? .green : .blue, size: PushMetrics.toastIcon)
-        } else if rows.count == 1, let only = rows.first {
-            InstalledAppIcon(name: only.name, image: model.icon(for: only.id), size: PushMetrics.toastIcon)
         } else {
             IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
         }
@@ -325,7 +324,7 @@ struct AppProgressRowView: View {
         case .quitting, .verifying, .installing:
             ProgressView().controlSize(.small)
         case .downloading:
-            if row.percent == nil { EmptyView() } else { Text("\(row.percent ?? 0)%").font(.system(size: 12, weight: .semibold)).monospacedDigit() }
+            EmptyView()   // the percentage is already in the row's status line
         case .done:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(PushTone.green.chipText(scheme)).accessibilityHidden(true)
         case .failed:
