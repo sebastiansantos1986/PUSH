@@ -131,71 +131,6 @@ struct PopupSurface: View {
     }
 }
 
-// MARK: - Solid PopupCard (opaque, no glass effect)
-
-struct PopupCard<Content: View>: View {
-    let width:             CGFloat
-    let showTrafficLights: Bool
-    let content:           Content
-
-    init(width: CGFloat = 540,
-         showTrafficLights: Bool = true,
-         @ViewBuilder content: () -> Content) {
-        self.width             = width
-        self.showTrafficLights = showTrafficLights
-        self.content           = content()
-    }
-
-    var body: some View {
-        VStack(spacing: 0) { content }
-            .frame(width: width)
-            .background(PopupSurface())
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 24, x: 0, y: 8)
-            .shadow(color: Color.black.opacity(0.08), radius: 4,  x: 0, y: 2)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .overlay(alignment: .topLeading) {
-                if showTrafficLights {
-                    TrafficLights()
-                        .padding(.leading, 14)
-                        .padding(.top, 15)
-                }
-            }
-    }
-}
-
-// MARK: - Popup header
-
-struct PopupHeader: View {
-    let config:   UIConfig
-    let subtitle: String
-    var urgent:   Bool = false
-    var title: String? = nil
-    var compact:Bool = false
-
-    var body: some View {
-        HStack(spacing: 13) {
-            AppIconView(config: config, size: 44)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title ?? config.ui.appName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(urgent ? Color.red : Color(NSColor.secondaryLabelColor))
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, compact ? 22:34)
-        .padding(.bottom, 14)
-        .background(urgent ? Color.red.opacity(0.05) : Color.clear)
-    }
-}
-
 // MARK: - App icon
 
 struct AppIconView: View {
@@ -385,62 +320,6 @@ struct VersionRow: View {
                 .pushWrap()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - Status bar (deadline + deferrals)
-
-struct StatusBar: View {
-    let config:        UIConfig
-    let deferralsLeft: Int
-
-    @State private var countdownText = ""
-    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if !countdownText.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "clock.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                    Text(countdownText)
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            HStack(spacing: 6) {
-                Image(systemName: deferralsLeft > 1
-                      ? "arrow.uturn.backward.circle.fill"
-                      : "exclamationmark.circle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(deferralsLeft > 1 ? Color.secondary : Color.orange)
-                Text("\(deferralsLeft) deferral\(deferralsLeft == 1 ? "" : "s") left")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(deferralsLeft > 1 ? Color.secondary : Color.orange)
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.04))
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-        .cornerRadius(8)
-        .onAppear { countdownText = buildCountdown() }
-        .onReceive(timer) { _ in countdownText = buildCountdown() }
-    }
-
-    private func buildCountdown() -> String {
-        guard let deadline = config.deadlineDate else { return "" }
-        let diff = deadline.timeIntervalSinceNow
-        if diff <= 0 { return "Deadline passed" }
-        let d = Int(diff) / 86400
-        let h = Int(diff) % 86400 / 3600
-        let m = Int(diff) % 3600 / 60
-        if d > 0 { return "\(d)d \(h)h remaining" }
-        if h > 0 { return "\(h)h \(m)m remaining" }
-        return "\(m)m remaining"
     }
 }
 
@@ -887,25 +766,6 @@ struct DatePickerSheet: View {
     }
 }
 
-// A concise phase overview. Completed stages describe preparation, never claim
-// that the operating system installation has finished after reboot.
-struct UpdateStageTrack:View {
-    @EnvironmentObject var ctx:UIContext
-    let stage:Int
-    private let labels=["Download","Prepare","Restart"]
-    var body:some View {
-        HStack(spacing:10){
-            ForEach(0..<3){index in
-                HStack(spacing:6){
-                    Image(systemName:index<stage ? "checkmark.circle.fill":index==stage ? "circle.inset.filled":"circle")
-                        .foregroundStyle(index<=stage ? ctx.config.accentColor:Color.secondary.opacity(0.5))
-                    Text(labels[index]).foregroundStyle(index==stage ? Color.primary:Color.secondary)
-                }.font(.system(size:11,weight:index==stage ? .semibold:.medium))
-                if index<2 {Rectangle().fill(Color.primary.opacity(0.10)).frame(height:1)}
-            }
-        }.accessibilityElement(children:.combine)
-    }
-}
 struct UpdateGuidance:View {
     let text:String
     var symbol="powerplug.fill"

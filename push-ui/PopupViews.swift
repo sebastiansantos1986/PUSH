@@ -346,7 +346,7 @@ struct ToastView: View {
                 Chip(text: "Restart required", symbol: "arrow.clockwise")
                 if let deadlineLabel {
                     Chip(text: deadlineLabel, symbol: "calendar",
-                         tone: ctx.config.deadlineDate.map { $0 < Date() } == true ? .amber : .blue)
+                         tone: ctx.config.deadlineDate.map { $0 < Date() } == true ? PushTone.amber : PushTone.blue)
                 }
             }
             HStack(spacing:10) {
@@ -682,7 +682,7 @@ struct PowerWaitView: View {
                         .font(.system(size: 12))
                         .pushSecondary()
                     Spacer()
-                    Chip(text: timerDisplay, symbol: "timer", tone: secondsLeft < 60 ? .red : .amber)
+                    Chip(text: timerDisplay, symbol: "timer", tone: secondsLeft < 60 ? PushTone.red : PushTone.amber)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -1194,7 +1194,7 @@ struct EntraRegistrationView: View {
             }
             ChipRow {
                 Chip(text: "Microsoft Entra Registration", symbol: "person.crop.circle.badge.checkmark", tone: .violet)
-                Chip(text: "Reminder stage \(notice.stage) of 4", symbol: "bell.badge", tone: notice.stage >= 3 ? .amber : nil)
+                Chip(text: "Reminder stage \(notice.stage) of 4", symbol: "bell.badge", tone: notice.stage >= 3 ? PushTone.amber : nil)
             }
             if ctx.isManualTest {
                 NoticeLine(text: "PREVIEW · Self Service will not open. No registration or inventory changes.", symbol: "eye", tone: .blue)
