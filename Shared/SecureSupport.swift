@@ -309,6 +309,9 @@ struct ApprovedApp: Identifiable {
     ]
 }
 enum AppUpdatePolicy {
+    /// App ids written by earlier PUSH Admin builds, mapped to catalog ids.
+    static let legacyAppIDs = ["chrome": "google-chrome"]
+    static func canonicalAppID(_ id: String) -> String { legacyAppIDs[id] ?? id }
     static func ids(_ text: String) -> [String] {
         Array(Set(text.split(separator:",").map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
     }

@@ -55,10 +55,11 @@ enum AppPatchState {
         return [executable].compactMap { $0 }.filter(AppCatalogValidator.isValidProcessName)
     }
     /// "all" approves every verified catalog entry; otherwise a comma list of ids.
+    /// Ids written by earlier PUSH Admin builds ("chrome") map to catalog ids.
     static func approvedIDs(_ config: CLIConfig, _ entries: [AppCatalogEntry]) -> Set<String> {
         let ids = AppUpdatePolicy.ids(config.apps.approved)
         if ids.contains("all") { return Set(entries.filter { !$0.isDiscovered && $0.verified }.map(\.id)) }
-        return Set(ids)
+        return Set(ids.map(AppUpdatePolicy.canonicalAppID))
     }
     static func reportItems(_ entries: [AppCatalogEntry], _ state: ManagedAppsState) -> [AppPatchReportItem] {
         entries.map { (entry: AppCatalogEntry) -> AppPatchReportItem in
@@ -161,7 +162,7 @@ struct AppUpdatesCommand {
             if action == "check" { cliPrint("App check complete. No app was downloaded or installed. See: push-cli apps report"); return }
 
             if action == "update" {
-                guard let target = args.dropFirst().first, target == "all" || pending.contains(where: { $0.entry.id == target }) || approved.contains(target) else {
+                guard let target = args.dropFirst().first.map(AppUpdatePolicy.canonicalAppID), target == "all" || pending.contains(where: { $0.entry.id == target }) || approved.contains(target) else {
                     cliError("Specify an approved app ID or all. Unapproved or report-only apps cannot be updated."); return
                 }
             }
@@ -170,7 +171,7 @@ struct AppUpdatesCommand {
             guard force || withinHours else { cliPrint("App discovery saved; waiting for working hours."); return }
             if !force && config.schedule.skipDuringMeetings && AutoCheckCommand(args:[]).isUserInMeeting() { RuntimeHealthScope.note("Meeting or screen sharing detected; app reminders are waiting"); return }
             if action == "update" {
-                let target = args.dropFirst().first!
+                let target = AppUpdatePolicy.canonicalAppID(args.dropFirst().first!)
                 update(pending.filter { target == "all" || $0.entry.id == target }, entries:entries, catalogVersion:catalog.version, state:&state)
             } else if action == "scheduled" && config.apps.autoUpdateClosed {
                 update(pending.filter { $0.running.isEmpty }, entries:entries, catalogVersion:catalog.version, state:&state, automatically:true)

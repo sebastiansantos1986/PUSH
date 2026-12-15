@@ -93,7 +93,7 @@ extension ConfigDocument {
         switch step {
         case .branding:return ["ui.appName","ui.orgName","ui.itContactEmail","ui.itContactPhone","ui.helpURL","ui.accentColorHex","ui.logoPath","ui.popupBackgroundStyle","ui.popupOpacityPercent"]
         case .macOS:return ["auto.enabled","auto.trackLatest","auto.minorOnly","auto.useMist","auto.skipBetas","auto.minorDeadlineDays","auto.majorDeadlineDays","auto.autoInstallNonSystemUpdates","update.targetVersion","update.deadline","update.maxDeferrals","update.toastIntervalSeconds","update.autoInstallAfterDeadline","update.silentInstallAfterDeadline","update.prepareAtDeadlineWhenLoggedOut","schedule.respectAlertWindow","schedule.alertStartHour","schedule.alertEndHour","schedule.skipWeekends","schedule.skipDuringMeetings"]
-        case .apps:return ["apps.enabled","apps.approved","apps.autoUpdateClosed","apps.notifyHourly","apps.graceDays","apps.deadline","apps.chromeDeadline","apps.firefoxDeadline","apps.vscodeDeadline","apps.installomatorPath"]
+        case .apps:return ["apps.enabled","apps.approved","apps.autoUpdateClosed","apps.notifyHourly","apps.graceDays","apps.deadline","apps.chromeDeadline","apps.firefoxDeadline","apps.vscodeDeadline","apps.discoverSparkle","apps.autoPatchDiscovered","apps.maxDownloadMB","apps.downloadTimeoutMinutes","apps.latestCheckHours"]
         case .registration:return ["entra.enabled","entra.policyID","entra.startHour","entra.endHour","entra.weekdaysOnly","entra.skipMeetings","entra.reconOnRegistration","entra.selfServicePath","entra.companyPortalPath","entra.jamfBinaryPath","entra.message"]
         case .review:return ["debug.dryRun"]
         default:return []
@@ -125,7 +125,7 @@ extension ConfigDocument {
         case .apps:
             let selected=AppUpdatePolicy.ids(setupValue("apps.approved"))
             if setupFlag("apps.enabled") && selected.isEmpty {result.append("Approve at least one app, or leave app management disabled.")}
-            if selected.contains(where:{id in !ApprovedApp.catalog.contains{$0.id == id}}) {result.append("Only chrome, firefox and vscode are supported approvals.")}
+            result+=AdminAppCatalog.approvalProblems(setupValue("apps.approved"))
             for key in ["apps.deadline","apps.chromeDeadline","apps.firefoxDeadline","apps.vscodeDeadline"] {validDeadline(key)}
         case .registration:
             if EntraPolicy.selfServiceURL(policyID:setupValue("entra.policyID")) == nil {result.append("Enter a positive Self Service policy ID.")}
@@ -154,7 +154,7 @@ extension ConfigDocument {
         if setupFlag("uptime.enabled") {rows += [.init(state:"rebootNudge",code:0,title:"Restart · Restart Now"),.init(state:"rebootNudge",code:1,title:"Restart · Later")]}
         return rows
     }
-    func setupFindings(snapshot:ReadinessSnapshot?,providerPresent:Bool?,now:Date=Date())->[SetupReviewFinding] {
+    func setupFindings(snapshot:ReadinessSnapshot?,now:Date=Date())->[SetupReviewFinding] {
         var result:[SetupReviewFinding]=[]
         func add(_ id:String,_ title:String,_ detail:String,_ level:SetupReviewFinding.Level) {result.append(.init(id:id,title:title,detail:detail,level:level))}
         if setupIssues.isEmpty {add("validation","Draft validates","Ready to export or review in Deployment. This does not certify installation authorization.",.good)}
@@ -175,7 +175,8 @@ extension ConfigDocument {
             if setupFlag("entra.enabled"),snapshot.entra?.status == .notApplicable {add("enrollment","Last Entra check: not applicable","The saved result found no MDM enrollment. Production registration reminders remain inactive for that result; validate on an enrolled test Mac.",.attention)}
         } else {add("engine","Local readiness not loaded","Refresh the local snapshot, or export for review on another Mac. No installation readiness is inferred.",.information)}
         if setupFlag("apps.enabled") {
-            add("provider",providerPresent == true ? "Provider file found · trust not verified":"App provider not found or not inspected","Actual app updates require a separately managed Installomator provider. The engine verifies ownership, path protection and app identity before execution.",providerPresent == true ? .information:.attention)
+            add("appEngine","PUSH installs approved apps itself","Approved catalog apps are downloaded from their vendor over HTTPS and installed only after their code signature, Team ID and Gatekeeper assessment pass. Nothing else needs to be deployed.",.information)
+            if setupFlag("apps.autoPatchDiscovered") {add("discovered","Discovered apps can be updated","Self-updating apps outside the catalog are patched too, not only reported. Review them in the app report first.",.attention)}
             if setupFlag("apps.autoUpdateClosed") {add("closed","Automatic closed-app updates selected","Approved closed apps can update after live activation, even before their deadline. Open apps are left running.",.attention)}
         }
         if setupFlag("entra.enabled") {add("registration","Registration setup requires an enrolled pilot","Verify the configured policy ID and legacy Jamf Self Service/Company Portal setup. Local evidence does not establish cloud compliance.",.information)}

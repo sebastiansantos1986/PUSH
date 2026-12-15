@@ -35,9 +35,9 @@ Set toast interval (3600 seconds is hourly), hours, grace days and deadline beha
 An explicit YAML deadline always overrides generated target-specific deadlines.
 Review old expired overrides rather than assuming discovery replaces them.
 
-Apps: Explicitly approve Chrome stable, Firefox release and/or VS Code stable.
+Apps: Explicitly approve apps from the PUSH app catalog, or every verified catalog app.
 Choose grouped reminders and whether closed apps can update automatically.
-Actual installation requires a separately managed trusted Installomator provider.
+PUSH downloads, verifies and installs approved apps itself; nothing else is deployed.
 Open apps are not force-quit. Existing per-app deadlines are preserved.
 
 Registration: Configure the supported legacy Jamf Self Service policy ID, hours
@@ -51,7 +51,7 @@ is invoked. You can preview all four registration stages without enrollment.
 
 Review: See draft validation, rehearsal/live mode, deadline overrides, automatic
 installation choices, preserved restart/full-screen choices, local monitor facts,
-provider-file presence, and unverified authorization. Export YAML or continue to
+app discovery choices, and unverified authorization. Export YAML or continue to
 Deployment for the existing explicit apply/monitor controls. The wizard does not
 apply a draft or activate a monitor. A valid draft is not installation readiness.
 
@@ -74,8 +74,8 @@ Leaving the wizard does not apply or activate anything; the draft is saved local
 
 READINESS AND LIVE ACTIVATION
 Readiness Refresh remains passive: installed local files and the two known service
-states only. The wizard's local refresh uses that same reader. Provider-file presence
-is not a trust verdict; the engine verifies protected ownership/path and app identity.
+states only. The wizard's local refresh uses that same reader. App updates need no
+separate provider; the engine verifies each app's signature and identity itself.
 The wizard does not query Keychain, detect live enrollment or certify authorization.
 
 Admin still lists Mist's compatible installer catalog at launch, as before. That

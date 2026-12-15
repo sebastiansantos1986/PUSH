@@ -55,7 +55,7 @@ enum WorkflowGuide {
         if !recipe.tasks.isEmpty {q.append(.branding);if recipe.isOSWorkflow {q.append(.messages)};q.append(.delivery)}
         return q
     }
-    static func solutions(for recipe:WorkflowRecipe,mistOnAdmin:Bool?,providerOnAdmin:Bool?,now:Date=Date())->[WorkflowSolution] {
+    static func solutions(for recipe:WorkflowRecipe,mistOnAdmin:Bool?,now:Date=Date())->[WorkflowSolution] {
         var out:[WorkflowSolution]=[]
         if (recipe.isOSWorkflow || recipe.tasks.contains(.apps)) && recipe.hasDeadline && recipe.deadline<=now {
             out.append(.init(id:"past-deadline",title:"Choose a future deadline",detail:"The saved date has passed. A live package could enforce immediately after installation. Review the date before building.",action:"Choose a date",question:.timing))
@@ -69,8 +69,8 @@ enum WorkflowGuide {
         if recipe.isOSWorkflow && mistOnAdmin != true {
             out.append(.init(id:"mist-local",title:"Review full-installer discovery",detail:"Mist is missing or not yet verified on this Admin Mac. That does not tell us whether fleet Macs have it. Native Apple discovery may be sufficient; hidden major upgrades can need your approved Mist deployment.",action:"Review the update goal",question:.goal))
         }
-        if recipe.tasks.contains(.apps) && providerOnAdmin != true {
-            out.append(.init(id:"provider-local",title:"Check the approved app-update provider",detail:"The provider is missing or unverified on this Admin Mac. Deploy and verify your approved provider on the target Macs before app updates run; local evidence cannot certify the fleet.",action:"Review app prerequisites",question:.apps))
+        if recipe.tasks.contains(.apps) && recipe.approvedApps.isEmpty {
+            out.append(.init(id:"apps-none",title:"Choose apps from the catalog",detail:"No catalog app is approved, so this workflow would not update any app. Pick apps, or approve every verified catalog app.",action:"Choose apps",question:.apps))
         }
         if recipe.isOSWorkflow && recipe.enforceAfterDeadline && recipe.authorization == .userKeychain {
             out.append(.init(id:"first-authorization",title:"Plan for first-time authorization",detail:"PUSH reuses its existing valid Keychain password. Users without a valid saved password must authorize when asked; a deadline alone cannot bypass that. Managed authorization is an alternative if your IT team has provisioned it.",action:"Review authorization",question:.authorization))

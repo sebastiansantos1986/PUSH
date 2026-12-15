@@ -1018,4 +1018,5 @@ runOSUpdateAuditChecks { ok, name in check(ok, name) }
 runDryRunGateChecks { ok, name in check(ok, name) }
 runConfigProtectionChecks(scratch: root) { ok, name in check(ok, name) }
 runStuckInstallReleaseChecks { ok, name in check(ok, name) }
+runAppApprovalCompatibilityChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

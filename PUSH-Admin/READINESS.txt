@@ -11,8 +11,8 @@ What to expect
 - Both schedules should say Paused following this local-test installation.
 - macOS: installed target, effective deadline, earliest toast eligibility, saved
   installation/reboot state and suggested next action.
-- Apps: approved list, saved pending count, provider presence and saved blockers.
-  File presence does not certify Installomator trust; the engine verifies it.
+- Apps: approved list, saved pending count and saved blockers. PUSH installs
+  approved catalog apps itself; there is no separate provider to check.
 - Entra: current-user saved local registration result; cloud compliance remains
   Not assessed. This unenrolled Mac should retain its Not applicable result
   after the prior production check. No enrolled-Mac behavior is simulated as fact.

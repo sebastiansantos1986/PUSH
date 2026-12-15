@@ -37,7 +37,7 @@ let configGroups: [ConfigGroup] = [
         .init("entra.message","Optional registration message",.multiline,"")]),
     .init(id:"apps", title:"App updates", subtitle:"Approve installed apps explicitly. Open apps and App Store copies are left alone.", icon:"square.stack.3d.up", fields:[
         .init("apps.enabled","Enable approved app management",.boolean,"false"),
-        .init("apps.approved","Approved app IDs · comma separated",.text,"","Supported: chrome, firefox, vscode. Select these in App Updates."),
+        .init("apps.approved","Approved catalog apps",.text,"","Choose apps from the PUSH app catalog in App Updates, or approve every verified catalog app."),
         .init("apps.autoUpdateClosed","Automatically update closed approved apps",.boolean,"false"),
         .init("apps.notifyHourly","Hourly grouped app reminders",.boolean,"true"),
         .init("apps.graceDays","App deadline · days from detection",.number(1...365),"7"),
@@ -45,7 +45,11 @@ let configGroups: [ConfigGroup] = [
         .init("apps.chromeDeadline","Chrome deadline override · ISO 8601"),
         .init("apps.firefoxDeadline","Firefox deadline override · ISO 8601"),
         .init("apps.vscodeDeadline","VS Code deadline override · ISO 8601"),
-        .init("apps.installomatorPath","Administrator-owned Installomator script",.text,"/usr/local/Installomator/Installomator.sh")]),
+        .init("apps.discoverSparkle","Report self-updating apps outside the catalog",.boolean,"true"),
+        .init("apps.autoPatchDiscovered","Also update those discovered apps",.boolean,"false","Off keeps discovered apps report-only."),
+        .init("apps.maxDownloadMB","Largest app download · MB",.number(1...8192),"2048"),
+        .init("apps.downloadTimeoutMinutes","Download time limit · minutes",.number(1...180),"30"),
+        .init("apps.latestCheckHours","Check vendors for new versions every · hours",.number(1...168),"6")]),
     .init(id:"identity", title:"Organization & appearance", subtitle:"Make messages recognizable to your users.", icon:"building.2", fields:[
         .init("ui.menuBarEnabled","Show PUSH status in existing JamfCheckIn",.boolean,"true"),
         .init("ui.appName","Application title",.text,"PUSH — Software Update"), .init("ui.orgName","Organization"),
@@ -312,12 +316,11 @@ struct ConfigDocument: Codable {
         if let path = value("entra.jamfBinaryPath"), !path.hasPrefix("/") || !path.hasSuffix("/jamf") { errors.append("Entra Jamf binary path must be absolute and end in /jamf.") }
         if (value("entra.message") ?? "").count > 2000 { errors.append("Keep the Entra message within 2000 characters.") }
         let approved = AppUpdatePolicy.ids(value("apps.approved") ?? "")
-        if !approved.allSatisfy({ id in ApprovedApp.catalog.contains { $0.id == id } }) { errors.append("Choose supported app IDs: chrome, firefox, vscode.") }
+        errors += AdminAppCatalog.approvalProblems(value("apps.approved") ?? "")
         if value("apps.enabled") == "true" && approved.isEmpty { errors.append("Approve at least one app before enabling app management.") }
         for key in ["apps.deadline","apps.chromeDeadline","apps.firefoxDeadline","apps.vscodeDeadline"] {
             if let date = value(key), !date.isEmpty, ISO8601DateFormatter().date(from:date) == nil { errors.append(key + ": use an ISO 8601 timestamp with time zone.") }
         }
-        if let path = value("apps.installomatorPath"), !path.hasPrefix("/") || !path.hasSuffix("/Installomator.sh") { errors.append("Choose an absolute path ending in /Installomator.sh.") }
         if let v = value("update.targetVersion"), !v.isEmpty, versionParts(v) == nil { errors.append("Target macOS version must be numeric, such as 27.0.") }
         if let date = value("update.deadline"), !date.isEmpty, ISO8601DateFormatter().date(from:date) == nil { errors.append("Deadline must include date, time, and time zone in ISO 8601 format.") }
         if let start = Int(value("schedule.alertStartHour") ?? "8"), let end = Int(value("schedule.alertEndHour") ?? "18"), start >= end { errors.append("Alert end hour must be after the start hour.") }
@@ -368,18 +371,33 @@ extension ConfigDocument {
 
 
 extension ConfigDocument {
+    /// Approves or removes one catalog app. Ids from earlier builds ("chrome") are
+    /// rewritten to catalog ids. While "all" is approved, single choices do nothing.
     mutating func approveApp(_ id: String, enabled: Bool) {
-        guard ApprovedApp.catalog.contains(where: { $0.id == id }) else { return }
-        var selected = Set(AppUpdatePolicy.ids(value("apps.approved") ?? ""))
-        if enabled { selected.insert(id) } else { selected.remove(id) }
+        let key = AppUpdatePolicy.canonicalAppID(id)
+        guard AdminAppCatalog.isValidID(key), AdminAppCatalog.knownIDs.contains(key) else { return }
+        let current = AppUpdatePolicy.ids(value("apps.approved") ?? "")
+        guard !current.contains(AdminAppCatalog.allKeyword) else { return }
+        var selected = Set(current.map(AppUpdatePolicy.canonicalAppID))
+        if enabled { selected.insert(key) } else { selected.remove(key) }
         edits["apps.approved"] = selected.sorted().joined(separator:",")
+    }
+    /// "all" approves every verified catalog app; turning it off clears the selection.
+    mutating func approveAllApps(_ enabled: Bool) {
+        edits["apps.approved"] = enabled ? AdminAppCatalog.allKeyword : ""
+    }
+    var approvesAllApps: Bool { AppUpdatePolicy.ids(value("apps.approved") ?? "").contains(AdminAppCatalog.allKeyword) }
+    /// Whether one catalog app is approved, directly, through a legacy id or through "all".
+    func appApproved(_ id: String) -> Bool {
+        let ids = AppUpdatePolicy.ids(value("apps.approved") ?? "")
+        return ids.contains(AdminAppCatalog.allKeyword) || ids.map(AppUpdatePolicy.canonicalAppID).contains(AppUpdatePolicy.canonicalAppID(id))
     }
 }
 
 extension ConfigDocument {
     func appPreviewNotices(now: Date = Date()) -> [AppUpdateNotice] {
         let selected = AppUpdatePolicy.ids(value("apps.approved") ?? "")
-        return AppUpdateNotice.examples.filter { selected.isEmpty || selected.contains($0.id) }.map { sample in
+        return AppUpdateNotice.examples.filter { selected.isEmpty || appApproved($0.id) }.map { sample in
             var row = sample
             let perApp = value("apps." + sample.id + "Deadline") ?? ""
             let all = value("apps.deadline") ?? ""

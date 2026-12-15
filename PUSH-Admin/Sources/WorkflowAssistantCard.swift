@@ -11,7 +11,7 @@ struct WorkflowAssistantCard:View {
     @State private var index=0
     private var questions:[WorkflowQuestion] {WorkflowGuide.questions(for:recipe).filter{!skipPresentationQuestions || ($0 != .branding && $0 != .messages)}}
     private var selected:WorkflowQuestion? {questions.isEmpty ? nil:questions[min(index,questions.count-1)]}
-    private var solutions:[WorkflowSolution] {WorkflowGuide.solutions(for:recipe,mistOnAdmin:store.mistPath == nil ? nil:true,providerOnAdmin:store.readiness?.providerPresent)}
+    private var solutions:[WorkflowSolution] {WorkflowGuide.solutions(for:recipe,mistOnAdmin:store.mistPath == nil ? nil:true)}
     private func value<T>(_ path:WritableKeyPath<WorkflowRecipe,T>)->Binding<T> {Binding(get:{recipe[keyPath:path]},set:{recipe[keyPath:path]=$0;if !(recipe.isOSWorkflow && recipe.target == .major && recipe.major==26){recipe.includeTahoeAudit=false}})}
     private func go(_ question:WorkflowQuestion){if let found=questions.firstIndex(of:question){index=found;focusQuestion()}}
     private func choice(_ title:String,_ detail:String,selected:Bool,action:@escaping()->Void)->some View {
@@ -72,11 +72,10 @@ struct WorkflowAssistantCard:View {
             Button("Export an audit-only workflow first"){store.exportTahoeAudit()}
             Button("Refresh Apple hardware information"){Task {do{_=try await AppleHardwareReader.refresh();store.notice="Apple hardware information refreshed."}catch{store.notice=error.localizedDescription}}}
         case .apps:
-            ForEach(ApprovedApp.catalog){item in Toggle(item.name,isOn:Binding(get:{recipe.approvedApps.contains(item.id)},set:{if $0 {recipe.approvedApps.insert(item.id)}else{recipe.approvedApps.remove(item.id)}}))}
+            CatalogAppChecklist(approved:{recipe.approvedApps.contains(AdminAppCatalog.allKeyword) || recipe.approvedApps.map(AppUpdatePolicy.canonicalAppID).contains($0)},set:{id,on in var next=Set(recipe.approvedApps.map(AppUpdatePolicy.canonicalAppID));if on {next.insert(id)}else{next.remove(id)};recipe.approvedApps=next},allApproved:recipe.approvedApps.contains(AdminAppCatalog.allKeyword),setAll:{recipe.approvedApps=$0 ? [AdminAppCatalog.allKeyword]:[]})
             Toggle("Update closed apps automatically",isOn:value(\.updateClosedApps))
-            Text("Your approved Installomator provider must be deployed on target Macs. Open apps are not quit automatically.").font(.caption).foregroundStyle(.secondary)
-            Link("Approved app provider setup",destination:URL(string:"https://github.com/Installomator/Installomator")!)
-            Button("Open app setup and provider details"){store.document=recipe.proposed(from:store.document);navigate(.apps)}
+            Text("PUSH downloads, verifies and installs approved apps itself. Open apps are not quit automatically.").font(.caption).foregroundStyle(.secondary)
+            Button("Open app setup"){store.document=recipe.proposed(from:store.document);navigate(.apps)}
         case .registration:
             TextField("Your Self Service registration policy number",text:value(\.registrationPolicy)).textFieldStyle(.roundedBorder)
             Button("Open registration setup"){store.document=recipe.proposed(from:store.document);navigate(.entra)}

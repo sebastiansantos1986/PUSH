@@ -15,6 +15,9 @@ struct ApprovedApp: Identifiable {
     ]
 }
 enum AppUpdatePolicy {
+    /// App ids written by earlier PUSH Admin builds, mapped to catalog ids.
+    static let legacyAppIDs = ["chrome": "google-chrome"]
+    static func canonicalAppID(_ id: String) -> String { legacyAppIDs[id] ?? id }
     static func ids(_ text: String) -> [String] {
         Array(Set(text.split(separator:",").map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
     }
@@ -66,11 +69,6 @@ enum AppUpdatePolicy {
     static func toastDue(_ next: Date, now: Date = Date()) -> Bool {
         // Allow small catalog-duration differences when the daemon itself polls hourly.
         next.timeIntervalSince(now) <= 60
-    }
-    static func installArguments(_ app: ApprovedApp) -> [String] {
-        // INSTALL=force selects the package path instead of vendor updater tools.
-        // PUSH has already required a newer target; blocking processes still cause a safe exit.
-        [app.label, "DEBUG=0", "NOTIFY=silent", "BLOCKING_PROCESS_ACTION=silent_fail", "REOPEN=no", "SYSTEMOWNER=1", "IGNORE_APP_STORE_APPS=no", "INSTALL=force"]
     }
 }
 struct AppUpdateNotice: Codable, Identifiable {

@@ -26,6 +26,21 @@ struct AppsPage: View {
     private func flag(_ key: String) -> Binding<Bool> {
         Binding(get:{resolved(key) == "true"},set:{store.document.edits[key] = $0 ? "true" : "false"})
     }
+    private var catalogNote: String {
+        switch AdminAppCatalog.current.source {
+        case .bundled: return "\(AdminAppCatalog.current.apps.count) apps in the PUSH app catalog shipped with this app."
+        case .installed: return "\(AdminAppCatalog.current.apps.count) apps in the catalog of the PUSH client installed on this Mac."
+        case .builtIn: return "The PUSH app catalog was not found, so only a short built-in list is shown."
+        }
+    }
+    private func number(_ title: String, _ key: String, _ fallback: Int, _ range: ClosedRange<Int>, step: Int, unit: String) -> some View {
+        let binding = Binding<Int>(get:{ min(range.upperBound, max(range.lowerBound, Int(resolved(key)) ?? fallback)) }, set:{ store.document.edits[key] = String($0) })
+        return HStack {
+            Text(title)
+            Spacer()
+            Stepper("\(binding.wrappedValue) \(unit)", value:binding, in:range, step:step)
+        }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {
@@ -34,25 +49,27 @@ struct AppsPage: View {
                     HStack {
                         Label("Approved applications",systemImage:"checkmark.shield").font(.headline)
                         Spacer()
-                        Text("\(selected.count) selected").font(.caption).foregroundStyle(.secondary)
+                        Text(store.document.approvesAllApps ? "All verified catalog apps" : "\(selected.count) selected").font(.caption).foregroundStyle(.secondary)
                     }
-                    ForEach(ApprovedApp.catalog) { app in
-                        HStack(alignment:.top,spacing:14) {
-                            Image(systemName:app.id == "vscode" ? "chevron.left.forwardslash.chevron.right" : "globe").font(.title2).foregroundStyle(.blue).frame(width:40,height:40).background(Color.blue.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius:10))
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(app.name).font(.headline)
-                                Text("Stable release · installed copies only").font(.caption).foregroundStyle(.secondary)
-                                if let saved = report?.apps[app.id] {
-                                    Text(saved.result ?? "Not checked").font(.caption).foregroundStyle(.secondary)
-                                    if let installed = saved.installed, !installed.isEmpty { Text(installed + " → " + (saved.target ?? "Unknown")).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary) }
+                    CatalogAppChecklist(approved:{store.document.appApproved($0)},set:{store.document.approveApp($0,enabled:$1)},allApproved:store.document.approvesAllApps,setAll:{store.document.approveAllApps($0)})
+                    if let saved = report, !selected.isEmpty {
+                        let keys: [String] = saved.apps.keys.filter { store.document.appApproved($0) }.sorted()
+                        if !keys.isEmpty {
+                            Divider()
+                            Text("Last saved results").font(.subheadline.weight(.semibold))
+                            ForEach(keys, id:\.self) { key in
+                                if let record = saved.apps[key] {
+                                    HStack(alignment:.firstTextBaseline) {
+                                        Text(AdminAppCatalog.name(for:key)).font(.callout)
+                                        Spacer()
+                                        if let installed = record.installed, !installed.isEmpty { Text(installed + " → " + (record.target ?? "Unknown")).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary) }
+                                        Text(record.result ?? "Not checked").font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
-                            Spacer()
-                            Toggle("Approve " + app.name,isOn:Binding(get:{selected.contains(app.id)},set:{store.document.approveApp(app.id,enabled:$0)})).labelsHidden().toggleStyle(.switch)
-                        }.padding(.vertical,8)
-                        if app.id != ApprovedApp.catalog.last?.id { Divider() }
+                        }
                     }
-                    Text("Leave apps managed by another tool unchecked. App Store copies, missing apps, and unverified publisher/channel identities are skipped.").font(.caption).foregroundStyle(.secondary)
+                    Text("Leave apps managed by another tool unchecked. App Store copies, missing apps, and apps whose publisher cannot be verified are skipped.").font(.caption).foregroundStyle(.secondary)
                 }
                 AdminCard {
                     Label("One policy, recurring checks",systemImage:"clock.arrow.circlepath").font(.headline)
@@ -81,10 +98,18 @@ struct AppsPage: View {
                         .id(store.document.yaml).frame(height:560)
                 }
                 AdminCard {
+                    Label("Discovery & downloads",systemImage:"arrow.down.circle").font(.headline)
+                    Toggle("Report self-updating apps that are not in the catalog",isOn:flag("apps.discoverSparkle"))
+                    Toggle("Also update those discovered apps",isOn:flag("apps.autoPatchDiscovered")).disabled(!flag("apps.discoverSparkle").wrappedValue)
+                    Text("Off keeps discovered apps report-only. They are listed in the app report on each Mac.").font(.caption).foregroundStyle(.secondary)
+                    number("Largest download","apps.maxDownloadMB",2048,1...8192,step:256,unit:"MB")
+                    number("Download time limit","apps.downloadTimeoutMinutes",30,1...180,step:5,unit:"minutes")
+                    number("Check vendors for new versions every","apps.latestCheckHours",6,1...168,step:1,unit:"hours")
+                }
+                AdminCard {
                     Label("Readiness & saved results",systemImage:"wrench.and.screwdriver").font(.headline)
-                    TextField("Installomator script path",text:value("apps.installomatorPath")).textFieldStyle(.roundedBorder)
-                    Text(FileManager.default.fileExists(atPath:resolved("apps.installomatorPath")) ? "Script found. The engine verifies administrator ownership and permissions before use." : "Installomator is not installed at this path. Discovery and previews work without it; actual updates require it.").font(.caption).foregroundStyle(.secondary)
-                    Link("Installomator stable releases",destination:URL(string:"https://github.com/Installomator/Installomator/releases")!)
+                    Text("PUSH downloads, verifies and installs approved apps itself. Nothing else needs to be deployed.").font(.caption).foregroundStyle(.secondary)
+                    Text(catalogNote).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button("Copy check command") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString("sudo /Library/Management/PUSH/push-cli apps check",forType:.string);store.notice="Copied the read-only app discovery command. Apply your approved app policy first." }
                         Button("Refresh saved results") { refreshID = UUID() }
@@ -93,6 +118,32 @@ struct AppsPage: View {
                 }
                 ValidationSummary()
             }.padding(28).id(refreshID)
+        }
+    }
+}
+
+/// Approval list for the PUSH app catalog, shared by App Updates, the setup
+/// wizard and the workflow builder. Plain toggles only.
+struct CatalogAppChecklist: View {
+    let approved: (String) -> Bool
+    let set: (String, Bool) -> Void
+    let allApproved: Bool
+    let setAll: (Bool) -> Void
+    var body: some View {
+        VStack(alignment:.leading, spacing:8) {
+            Toggle("Approve every verified catalog app", isOn:Binding(get:{ allApproved }, set:{ setAll($0) }))
+            ScrollView {
+                VStack(alignment:.leading, spacing:6) {
+                    ForEach(AdminAppCatalog.current.apps) { app in
+                        Toggle(isOn:Binding(get:{ allApproved ? app.verified : approved(app.id) }, set:{ set(app.id, $0) })) {
+                            VStack(alignment:.leading, spacing:1) {
+                                Text(app.name)
+                                Text(app.verified ? app.id : app.id + " · not verified yet, report only").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.disabled(allApproved)
+                    }
+                }.frame(maxWidth:.infinity, alignment:.leading)
+            }.frame(maxHeight:280)
         }
     }
 }

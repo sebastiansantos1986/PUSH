@@ -139,14 +139,14 @@ var appDraft = ConfigDocument.fresh
 appDraft.approveApp("chrome",enabled:true)
 appDraft.approveApp("firefox",enabled:true)
 appDraft.approveApp("chrome",enabled:true)
-check(appDraft.value("apps.approved") == "chrome,firefox", "app selection writes one approved ID per app")
+check(appDraft.value("apps.approved") == "firefox,google-chrome", "app selection writes one catalog ID per app and maps the earlier chrome ID")
 check(appDraft.value("apps.enabled") == "false" && appDraft.value("apps.autoUpdateClosed") == "false", "selecting apps alone cannot activate updates")
 appDraft.approveApp("unknown",enabled:true)
-check(appDraft.value("apps.approved") == "chrome,firefox", "UI cannot approve unknown catalog entries")
+check(appDraft.value("apps.approved") == "firefox,google-chrome", "UI cannot approve unknown catalog entries")
 appDraft.edits["apps.enabled"] = "true"
 appDraft.edits["apps.chromeDeadline"] = "2026-12-01T18:00:00Z"
 let exportedApps = CLIConfig.parse(yaml:appDraft.yaml)
-check(exportedApps.apps.enabled && exportedApps.apps.approved == "chrome,firefox", "approved app policy round-trips to engine")
+check(exportedApps.apps.enabled && exportedApps.apps.approved == "firefox,google-chrome", "approved app policy round-trips to engine")
 check(exportedApps.apps.chromeDeadline == "2026-12-01T18:00:00Z" && appDraft.problems.isEmpty, "per-app deadline exports and validates")
 appDraft.edits["apps.chromeDeadline"] = "next week"
 check(!appDraft.problems.isEmpty, "ambiguous app deadline cannot apply")
@@ -365,25 +365,27 @@ hiddenButtons.edits["toast.showDeferButton"]="false";hiddenButtons.edits["toast.
 check(!hiddenButtons.setupPreviewRequirements.contains{$0.code == 1 || $0.code == 2 || $0.code == 3},"preview checklist does not require hidden deferral or close buttons")
 hiddenButtons.edits["apps.enabled"]="true";hiddenButtons.approveApp("chrome",enabled:true);hiddenButtons.edits["entra.enabled"]="true"
 check(hiddenButtons.setupPreviewRequirements.contains{$0.state == "appUpdates"} && hiddenButtons.setupPreviewRequirements.contains{$0.state == "entraRegistration"},"enabled optional modules add relevant preview choices")
-let missingSetupFindings=ConfigDocument.fresh.setupFindings(snapshot:nil,providerPresent:nil,now:readinessNow)
+let missingSetupFindings=ConfigDocument.fresh.setupFindings(snapshot:nil,now:readinessNow)
 check(missingSetupFindings.contains{$0.id == "authorization" && $0.title.contains("not verified")},"wizard never certifies unattended authorization without evidence")
 check(missingSetupFindings.contains{$0.id == "engine" && $0.title.contains("not loaded")},"no snapshot is not presented as installed readiness")
 var riskyDraft=ConfigDocument.fresh
 riskyDraft.edits["debug.dryRun"]="false";riskyDraft.edits["update.autoInstallAfterDeadline"]="true";riskyDraft.edits["update.deadline"]="2020-01-01T00:00:00Z"
 riskyDraft.edits["apps.enabled"]="true";riskyDraft.approveApp("chrome",enabled:true);riskyDraft.edits["apps.autoUpdateClosed"]="true";riskyDraft.edits["entra.enabled"]="true";riskyDraft.edits["uptime.enabled"]="true"
 var setupSnapshot=snap;setupSnapshot.entra=userFixture
-let riskyFindings=riskyDraft.setupFindings(snapshot:setupSnapshot,providerPresent:false,now:readinessNow)
+let riskyFindings=riskyDraft.setupFindings(snapshot:setupSnapshot,now:readinessNow)
 check(riskyFindings.contains{$0.id == "mode" && $0.level == .attention},"final review highlights live-policy implications")
 check(riskyFindings.contains{$0.id == "deadline"} && riskyFindings.contains{$0.id == "automatic"},"expired override and automatic installation remain visible in final review")
-check(riskyFindings.contains{$0.id == "closed"} && riskyFindings.contains{$0.id == "provider" && $0.level == .attention},"automatic app policy does not hide a missing provider")
+check(riskyFindings.contains{$0.id == "closed"} && riskyFindings.contains{$0.id == "appEngine" && $0.level == .information} && !riskyFindings.contains{$0.id == "provider"},"app policy review explains PUSH's own app engine and no longer asks for a provider")
 check(riskyFindings.contains{$0.id == "enrollment"} && riskyFindings.contains{$0.id == "restart"},"saved unenrolled evidence and preserved restart policy are highlighted")
-let presentProvider=riskyDraft.setupFindings(snapshot:nil,providerPresent:true)
-check(presentProvider.first{$0.id == "provider"}?.title.contains("trust not verified") == true,"provider-file presence never claims trusted installation readiness")
+riskyDraft.edits["apps.autoPatchDiscovered"]="true"
+let discoveredFindings=riskyDraft.setupFindings(snapshot:nil)
+check(discoveredFindings.contains{$0.id == "discovered" && $0.level == .attention},"patching discovered apps is highlighted in the final review")
+riskyDraft.edits["apps.autoPatchDiscovered"]="false"
 var invalidAttestation=SetupWizardProgress();invalidAttestation.markReviewed(badSetup)
 check(!invalidAttestation.reviewed(badSetup),"invalid draft cannot be marked reviewed")
 
 riskyDraft.edits["ui.hardBlockFullscreen"]="true";riskyDraft.edits["update.forceRestartAfterInstall"]="true"
-let escalationFindings=riskyDraft.setupFindings(snapshot:nil,providerPresent:nil)
+let escalationFindings=riskyDraft.setupFindings(snapshot:nil)
 check(escalationFindings.contains{$0.id == "fullscreen"} && escalationFindings.contains{$0.id == "installRestart"}, "review exposes preserved full-screen and post-install restart choices")
 var changedMode=ConfigDocument.fresh
 var modeProgress=SetupWizardProgress();modeProgress.record(document:changedMode,state:"toast",code:0,automatic:false)
@@ -542,7 +544,7 @@ check(!RestartProfileIdentity(teamID:"A1B2C3D4E5",requirement:"cdhash abc",sha25
 
 var advisorDraft=ConfigDocument.fresh
 let advisorNow=Date(timeIntervalSince1970:2_000_000_000)
-let basicAdvice=SetupAdvisor.evaluate(advisorDraft,catalogDate:nil,catalogCached:false,providerPresent:nil,mistPresent:nil,now:advisorNow)
+let basicAdvice=SetupAdvisor.evaluate(advisorDraft,catalogDate:nil,catalogCached:false,mistPresent:nil,now:advisorNow)
 check(basicAdvice.contains{$0.id=="discovery" && !$0.changes.isEmpty},"disabled discovery gets an actionable setup suggestion")
 check(basicAdvice.contains{$0.id=="support"} && basicAdvice.contains{$0.id=="catalog"},"missing support contact and release evidence get concrete suggestions")
 check(SetupAdvisor.smartDefaults["debug.dryRun"]==nil && SetupAdvisor.smartDefaults["update.autoInstallAfterDeadline"]==nil && SetupAdvisor.smartDefaults["update.deadline"]==nil,"recommended defaults never silently activate installs or erase deadline overrides")
@@ -551,7 +553,7 @@ check(advisorDraft.setupFlag("auto.trackLatest") && advisorDraft.setupFlag("auto
 advisorDraft.edits["update.deadline"]="2026-01-01T00:00:00Z"
 advisorDraft.edits["update.toastIntervalSeconds"]="7200"
 advisorDraft.edits["schedule.respectAlertWindow"]="true"
-let restrictedAdvice=SetupAdvisor.evaluate(advisorDraft,catalogDate:advisorNow,catalogCached:false,providerPresent:true,mistPresent:true,now:advisorNow)
+let restrictedAdvice=SetupAdvisor.evaluate(advisorDraft,catalogDate:advisorNow,catalogCached:false,mistPresent:true,now:advisorNow)
 check(restrictedAdvice.contains{$0.id=="deadline" && $0.changes["update.deadline"]==""},"expired deadline receives an explicit clear-override choice")
 check(advisorDraft.setupValue("update.deadline")=="2026-01-01T00:00:00Z","evaluating suggestions does not mutate the draft")
 check(restrictedAdvice.contains{$0.id=="hourly"} && restrictedAdvice.contains{$0.id=="hours"},"nonhourly and restricted reminders explain missing toasts")
@@ -577,7 +579,7 @@ check(activeInstallScript.contains("shasum") && activeInstallScript.range(of:"sh
 check(activeInstallScript.contains("launchctl print \"system/$label\""),"configured activation verifies loaded service rather than assuming CLI success")
 let combinedPreflight=ConfiguredClientBuilder.preinstall(assetPaths:["assets/popup-logo.png"])
 check(combinedPreflight.contains("engine-preinstall") && combinedPreflight.contains("JamfCheckIn is not part of this package") && combinedPreflight.contains("symbolic link"),"configured package retains engine backup preflight, excludes JamfCheckIn, and protects policy/image paths")
-check(SetupAdvisor.evaluate(liveDraft,catalogDate:advisorNow,catalogCached:true,providerPresent:nil,mistPresent:false,now:advisorNow).contains{$0.id=="catalog"},"cached catalog data is identified even when its timestamp is recent")
+check(SetupAdvisor.evaluate(liveDraft,catalogDate:advisorNow,catalogCached:true,mistPresent:false,now:advisorNow).contains{$0.id=="catalog"},"cached catalog data is identified even when its timestamp is recent")
 
 if let clientPath=ProcessInfo.processInfo.environment["PUSH_TEST_CLIENT"],let folder=ProcessInfo.processInfo.environment["PUSH_TEST_BUILD_FOLDER"] {
     let client=URL(fileURLWithPath:clientPath),output=URL(fileURLWithPath:folder)
@@ -768,7 +770,7 @@ workflow.tasks=[.apps]
 let appsWorkflow=workflow.proposed(from:ConfigDocument.fresh)
 let appsWorkflowEngine=CLIConfig.parse(yaml:appsWorkflow.yaml)
 check(appsWorkflowEngine.apps.enabled && !appsWorkflowEngine.auto.enabled && !appsWorkflowEngine.update.autoInstallAfterDeadline,"apps-only recipe cannot enable macOS enforcement")
-check(appsWorkflowEngine.apps.approved=="chrome" && appsWorkflow.problems.isEmpty,"approved app selection uses actual provider IDs")
+check(appsWorkflowEngine.apps.approved=="google-chrome" && appsWorkflow.problems.isEmpty,"approved app selection uses catalog IDs")
 var appsOnlyAllowed=true;do{try ConfiguredClientBuilder.validate(appsWorkflow,activation:.monitor)}catch{appsOnlyAllowed=false}
 check(appsOnlyAllowed,"apps-only workflows can load their schedule without enabling macOS updates")
 workflow.tasks=[.registration]
@@ -864,17 +866,18 @@ check(inventoryRecommendation.includeTahoeAudit && !assistantRecipe.includeTahoe
 assistantRecipe.target = .current
 check(!WorkflowGuide.recommend(.hardware,in:assistantRecipe).includeTahoeAudit,"Tahoe reporting cannot be recommended into another OS generation")
 assistantRecipe.tasks=[.apps]
-let missingProvider=WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:nil,providerOnAdmin:nil,now:workflowNow)
-check(missingProvider.contains{$0.id=="provider-local" && $0.detail.contains("Admin Mac") && $0.detail.contains("fleet")},"unverified provider advice distinguishes local evidence from fleet readiness")
+check(!WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:nil,now:workflowNow).contains{$0.id=="provider-local" || $0.id=="apps-none"},"app workflows no longer ask for an external provider")
+var noAppsRecipe=assistantRecipe;noAppsRecipe.approvedApps=[]
+check(WorkflowGuide.solutions(for:noAppsRecipe,mistOnAdmin:nil,now:workflowNow).contains{$0.id=="apps-none" && $0.question == .apps},"an app workflow without approved apps gets a choose-apps suggestion")
 assistantRecipe=WorkflowRecipe(now:workflowNow,timeZoneID:"America/Chicago");assistantRecipe.deadline=workflowNow.addingTimeInterval(-1)
 let copyBeforeAdvice=assistantRecipe
-let expiredAdvice=WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:nil,providerOnAdmin:nil,now:workflowNow)
+let expiredAdvice=WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:nil,now:workflowNow)
 check(expiredAdvice.first?.question == .timing && assistantRecipe==copyBeforeAdvice,"an expired deadline offers a date solution without silently changing the policy")
 check(expiredAdvice.contains{$0.id=="paused" && $0.question == .delivery},"paused packages explain why reminders will not start and link to the deployment choice")
 assistantRecipe.startAfterInstall=true
-check(!WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:true,providerOnAdmin:true,now:workflowNow).contains{$0.id=="paused"},"live selection removes the paused-package suggestion")
+check(!WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:true,now:workflowNow).contains{$0.id=="paused"},"live selection removes the paused-package suggestion")
 assistantRecipe.authorization = .managed
-check(!WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:true,providerOnAdmin:true,now:workflowNow).contains{$0.id=="first-authorization"},"managed authorization is not replaced by a user-password suggestion")
+check(!WorkflowGuide.solutions(for:assistantRecipe,mistOnAdmin:true,now:workflowNow).contains{$0.id=="first-authorization"},"managed authorization is not replaced by a user-password suggestion")
 
 
 let wordingRecipe=WorkflowRecipe(now:workflowNow,timeZoneID:"America/Chicago")
@@ -1065,4 +1068,35 @@ try Data("update:\n  deadline: \"\" # blank\nui:\n  appName: \"Team #1\" # label
 let popupComment=UIConfig.load(from:popupCommentFile.path)
 check(popupComment.update.deadline.isEmpty && popupComment.ui.appName=="Team #1","popup parser uses the same comment-aware scalar handling")
 try FileManager.default.removeItem(at:popupCommentFile)
+// PUSH's own app engine: Admin lists the shipped catalog, accepts "all", and no longer asks for Installomator.
+let shippedCatalogData=FileManager.default.contents(atPath:"../Packaging/resources/app-catalog.json")
+if let shippedCatalogData {
+    let shippedApps=AdminAppCatalog.decode(shippedCatalogData) ?? []
+    check(shippedApps.count >= 60 && shippedApps.contains{$0.id=="google-chrome" && $0.verified},"Admin reads every app from the shipped PUSH app catalog")
+    let shippedIDs=Set(shippedApps.map(\.id))
+    check(AdminAppCatalog.approvalProblems("slack,zoom",known:shippedIDs).isEmpty,"any catalog app ID can be approved")
+} else {
+    print("SKIP: ../Packaging/resources/app-catalog.json not found next to PUSH-Admin")
+}
+check(AdminAppCatalog.decode(Data("{\"entries\":[{\"id\":\"Bad ID\"},{\"id\":\"-x\"}]}".utf8)) == nil && AdminAppCatalog.decode(Data("junk".utf8)) == nil,"invalid catalog files and IDs are never offered")
+check(AdminAppCatalog.approvalProblems("all").isEmpty && !AdminAppCatalog.approvalProblems("all,firefox").isEmpty,"\"all\" is accepted on its own only")
+check(AdminAppCatalog.approvalProblems("chrome,firefox").isEmpty,"IDs written by earlier Admin builds still validate")
+var allAppsDraft=ConfigDocument.fresh
+allAppsDraft.approveAllApps(true);allAppsDraft.edits["apps.enabled"]="true"
+check(allAppsDraft.value("apps.approved")=="all" && allAppsDraft.appApproved("vscode") && allAppsDraft.problems.isEmpty,"approving every verified catalog app writes all and validates")
+allAppsDraft.approveApp("firefox",enabled:false)
+check(allAppsDraft.value("apps.approved")=="all","single choices do not silently replace an all approval")
+check(CLIConfig.parse(yaml:allAppsDraft.yaml).apps.approved=="all","the all approval reaches the engine")
+var engineKeysDraft=ConfigDocument.fresh
+let freshEngine=CLIConfig.parse(yaml:engineKeysDraft.yaml)
+check(freshEngine.apps.discoverSparkle && !freshEngine.apps.autoPatchDiscovered && freshEngine.apps.maxDownloadMB==2048 && freshEngine.apps.downloadTimeoutMinutes==30 && freshEngine.apps.latestCheckHours==6,"fresh Admin drafts carry the app engine defaults")
+engineKeysDraft.edits["apps.autoPatchDiscovered"]="true";engineKeysDraft.edits["apps.maxDownloadMB"]="512";engineKeysDraft.edits["apps.downloadTimeoutMinutes"]="45";engineKeysDraft.edits["apps.latestCheckHours"]="12";engineKeysDraft.edits["apps.discoverSparkle"]="true"
+let editedEngine=CLIConfig.parse(yaml:engineKeysDraft.yaml)
+check(editedEngine.apps.autoPatchDiscovered && editedEngine.apps.maxDownloadMB==512 && editedEngine.apps.downloadTimeoutMinutes==45 && editedEngine.apps.latestCheckHours==12 && engineKeysDraft.problems.isEmpty,"app engine settings round-trip from Admin to the engine")
+engineKeysDraft.edits["apps.maxDownloadMB"]="999999"
+check(!engineKeysDraft.problems.isEmpty,"out-of-range download limits are rejected")
+check(!engineKeysDraft.yaml.contains("installomatorPath") && !configGroups.flatMap(\.fields).contains{$0.id.lowercased().contains("installomator")},"Admin no longer writes or shows an Installomator path")
+check(CLIConfig.parse(yaml:"apps:\n  enabled: true\n  installomatorPath: \"/usr/local/Installomator/Installomator.sh\"\n").apps.enabled,"old configs that still name installomatorPath load; the key is ignored")
+check(engine.ddm.graceDays==3 && configGroups.flatMap(\.fields).first{$0.id=="ddm.graceDays"}?.initial=="3","DDM grace days default to 3 in Admin and engine")
+
 print("Passed \(checks) offline checks. No app, Mist query, Keychain operation, admin action, upgrade, or restart was executed.")

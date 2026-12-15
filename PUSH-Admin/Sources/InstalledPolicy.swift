@@ -65,9 +65,9 @@ struct DashboardAppsConfig: Codable {
     var vscodeDeadline = ""
     var autoUpdateClosed = false
     var notifyHourly = true
-    var installomatorPath = "/usr/local/Installomator/Installomator.sh"
     func deadlineOverride(for id: String) -> String {
-        let perApp = id == "chrome" ? chromeDeadline : (id == "firefox" ? firefoxDeadline : vscodeDeadline)
+        let key = AppUpdatePolicy.canonicalAppID(id)
+        let perApp = key == "google-chrome" ? chromeDeadline : (key == "firefox" ? firefoxDeadline : (key == "vscode" ? vscodeDeadline : ""))
         return perApp.isEmpty ? deadline : perApp
     }
 }
@@ -554,7 +554,6 @@ extension DashboardConfig {
             c.apps.vscodeDeadline = str(a,"vscodeDeadline")
             c.apps.autoUpdateClosed = boo(a,"autoUpdateClosed",false)
             c.apps.notifyHourly = boo(a,"notifyHourly",true)
-            c.apps.installomatorPath = str(a,"installomatorPath",c.apps.installomatorPath)
         }
         if let u = root["update"] as? [String: Any] {
             c.update.deadlineRecoveryEnabled=boo(u,"deadlineRecoveryEnabled",true)

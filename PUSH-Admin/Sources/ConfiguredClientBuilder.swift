@@ -167,7 +167,7 @@ enum ConfiguredClientBuilder {
         it is already inside the installer. Do not install another policy package.
         \(scope == .full ? "Deploy the included Profiles through MDM before installing on the approved pilot group." : "This preview profile includes no MDM approval profiles or background monitors.")
         A package cannot install the MDM-only privacy/background approvals or enroll a Mac.
-        \(scope == .full ? "Optional dependencies (Mist, protected Installomator, supported Self Service, Company Portal and managed upgrade authorization) remain separate managed prerequisites when selected. The setup suggestions identify those requirements." : "The major-offer simulation requires no Mist download, upgrade credential or managed enrollment. It cannot perform a live upgrade.")
+        \(scope == .full ? "Optional dependencies (Mist, supported Self Service, Company Portal and managed upgrade authorization) remain separate managed prerequisites when selected. The setup suggestions identify those requirements." : "The major-offer simulation requires no Mist download, upgrade credential or managed enrollment. It cannot perform a live upgrade.")
         Local binaries are ad-hoc signed; this generated installer is unsigned. Use
         verified Developer ID signing and notarization before fleet rollout. Repackaging
         signed apps preserves their signatures; the new package still needs installer signing.

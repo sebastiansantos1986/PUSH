@@ -64,8 +64,6 @@ struct CLIAppsConfig: Codable {
     var vscodeDeadline = ""
     var autoUpdateClosed = false
     var notifyHourly = true
-    /// Deprecated: PUSH installs apps with its own engine. Read for compatibility only; never executed.
-    var installomatorPath = "/usr/local/Installomator/Installomator.sh"
     /// Scan /Applications for Sparkle apps outside the catalog and report them.
     var discoverSparkle = true
     /// Off: discovered apps are report-only. On: they may be patched under the discovery rules.
@@ -76,7 +74,8 @@ struct CLIAppsConfig: Codable {
     /// How long a vendor version lookup is reused by scheduled runs.
     var latestCheckHours = 6
     func deadlineOverride(for id: String) -> String {
-        let perApp = id == "chrome" ? chromeDeadline : (id == "firefox" ? firefoxDeadline : (id == "vscode" ? vscodeDeadline : ""))
+        let key = AppUpdatePolicy.canonicalAppID(id)
+        let perApp = key == "google-chrome" ? chromeDeadline : (key == "firefox" ? firefoxDeadline : (key == "vscode" ? vscodeDeadline : ""))
         return perApp.isEmpty ? deadline : perApp
     }
 }
@@ -567,7 +566,7 @@ extension CLIConfig {
             c.apps.vscodeDeadline = str(a,"vscodeDeadline")
             c.apps.autoUpdateClosed = boo(a,"autoUpdateClosed",false)
             c.apps.notifyHourly = boo(a,"notifyHourly",true)
-            c.apps.installomatorPath = str(a,"installomatorPath",c.apps.installomatorPath)
+            // apps.installomatorPath from older configs is ignored: PUSH installs apps itself.
             c.apps.discoverSparkle = boo(a,"discoverSparkle",true)
             c.apps.autoPatchDiscovered = boo(a,"autoPatchDiscovered",false)
             c.apps.maxDownloadMB = int(a,"maxDownloadMB",2048)

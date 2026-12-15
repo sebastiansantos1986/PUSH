@@ -149,16 +149,15 @@ struct SetupWizardPage:View {
             AdminCard {
                 Label("Choose approved apps",systemImage:"square.stack.3d.up").font(.headline)
                 Toggle("Enable approved app management",isOn:flag("apps.enabled"))
-                ForEach(ApprovedApp.catalog){app in Toggle(app.name,isOn:Binding(get:{AppUpdatePolicy.ids(document.setupValue("apps.approved")).contains(app.id)},set:{store.document.approveApp(app.id,enabled:$0)}))}
-                Text("Installed supported copies only. Missing apps, App Store copies and unverified publishers/channels are skipped. Leave apps managed by another tool unchecked.").font(.caption).foregroundStyle(.secondary)
+                CatalogAppChecklist(approved:{store.document.appApproved($0)},set:{store.document.approveApp($0,enabled:$1)},allApproved:store.document.approvesAllApps,setAll:{store.document.approveAllApps($0)})
+                Text("Installed copies only. Missing apps, App Store copies and apps whose publisher cannot be verified are skipped. Leave apps managed by another tool unchecked.").font(.caption).foregroundStyle(.secondary)
             }
             AdminCard {
                 Toggle("Show grouped hourly reminders",isOn:flag("apps.notifyHourly"))
                 Toggle("Automatically update approved apps when closed",isOn:flag("apps.autoUpdateClosed"))
                 count("App grace days","apps.graceDays",7,1...365)
                 input("All-app deadline override · optional","apps.deadline")
-                input("Managed Installomator script path","apps.installomatorPath")
-                Text("Installomator is separately managed. Open apps are never force-quit, even after a deadline. Automatic closed-app updates can run before that deadline. Per-app overrides are preserved and can be edited in App Updates.").font(.caption).foregroundStyle(.secondary)
+                Text("PUSH downloads, verifies and installs approved apps itself; nothing else needs to be deployed. Open apps are never force-quit, even after a deadline. Automatic closed-app updates can run before that deadline. Discovery and download limits, and per-app overrides, are in App Updates.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -219,7 +218,7 @@ struct SetupWizardPage:View {
                 LabeledContent("Registration",value:document.setupFlag("entra.enabled") ? "Enabled · policy "+document.setupValue("entra.policyID"):"Disabled")
                 Text("This wizard has not applied the draft, enabled monitoring or verified unattended installation. Export the policy, or continue to Deployment for explicit apply and monitoring controls.").font(.callout).foregroundStyle(.secondary)
             }
-            ForEach(document.setupFindings(snapshot:store.readiness,providerPresent:FileManager.default.fileExists(atPath:document.setupValue("apps.installomatorPath")))){finding in
+            ForEach(document.setupFindings(snapshot:store.readiness)){finding in
                 AdminCard {Label(finding.title,systemImage:finding.level == .good ? "checkmark.circle":(finding.level == .attention ? "exclamationmark.triangle":"info.circle")).font(.headline).foregroundStyle(finding.level == .attention ? Color.orange:Color.primary);Text(finding.detail).font(.callout).foregroundStyle(.secondary)}
             }
             coverage

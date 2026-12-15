@@ -28,6 +28,13 @@ cp "$client" "$output_dir/PUSH Admin.app/Contents/Resources/PUSH-Client-1.16.7.p
 cp Resources/PUSH-Tahoe-Readiness.pkg "$output_dir/PUSH Admin.app/Contents/Resources/PUSH-Tahoe-Readiness.pkg"
 cp Resources/PUSH-Tahoe-Readiness-EA.sh "$output_dir/PUSH Admin.app/Contents/Resources/PUSH-Tahoe-Readiness-EA.sh"
 cp Resources/AppleHardwareCatalog.json "$output_dir/PUSH Admin.app/Contents/Resources/AppleHardwareCatalog.json"
+# PUSH's app catalog, read by the App Updates page to list approvable apps.
+app_catalog="${PUSH_APP_CATALOG:-../Packaging/resources/app-catalog.json}"
+if [[ -f "$app_catalog" && ! -L "$app_catalog" ]]; then
+    cp "$app_catalog" "$output_dir/PUSH Admin.app/Contents/Resources/app-catalog.json"
+else
+    echo "Warning: app catalog not found at $app_catalog; PUSH Admin will read an installed client's catalog instead." >&2
+fi
 [[ "$(/usr/bin/shasum -a 256 Resources/mist-cli.2.3.pkg | /usr/bin/awk '{print $1}')" == ad4200e342535e7744ed6db04226b28403fd44f4d031e255f1de8d532fc89a69 ]] || { echo 'Bundled Mist checksum failed.' >&2; exit 1; }
 cp Resources/mist-cli.2.3.pkg "$output_dir/PUSH Admin.app/Contents/Resources/mist-cli.2.3.pkg"
 cp Resources/Mist-CLI-LICENSE.txt "$output_dir/PUSH Admin.app/Contents/Resources/Mist-CLI-LICENSE.txt"

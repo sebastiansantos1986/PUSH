@@ -42,7 +42,7 @@ func printHelp() {
   apps preview            Safe grouped-app toast test
   apps notify             Show a LIVE app toast (Update can start app updates)
   apps update all         Update eligible approved CLOSED apps (real action)
-  apps update chrome      Update one approved closed app
+  apps update google-chrome  Update one approved closed app (catalog ID)
   Add --force to apps update to override timing; open apps are still deferred
   check-now               Discover and save the eligible target; no popup or install
   notify-now              Discover and show the update prompt now; no automatic install

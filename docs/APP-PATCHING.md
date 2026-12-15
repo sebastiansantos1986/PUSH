@@ -32,7 +32,7 @@ apps:
   latestCheckHours: 6      # how often scheduled runs ask vendors for the latest version
 ```
 
-`installomatorPath` is still read so older configs load, but nothing runs it.
+An older config that still contains `installomatorPath` loads normally; the key is ignored. PUSH Admin's App Updates page lists the catalog shipped with it and writes `approved` as catalog IDs or `"all"`; the `chrome` ID written by earlier PUSH Admin builds still means `google-chrome`.
 
 ## Commands
 

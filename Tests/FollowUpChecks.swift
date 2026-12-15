@@ -164,3 +164,16 @@ func runStuckInstallReleaseChecks(_ check: (Bool, String) -> Void) {
     check(InstallExtrasCommand.parseNonSystemLabels(output: listing) == ["Safari18.2-18.2", "XProtectPlistConfigData-5000"],
           "install-extras uses the shared parser: no restart/shutdown/halt/macOS items or option-like labels")
 }
+
+func runAppApprovalCompatibilityChecks(_ check: (Bool, String) -> Void) {
+    var config = CLIConfig()
+    config.apps.approved = "chrome, firefox"
+    check(AppPatchState.approvedIDs(config, []) == ["google-chrome", "firefox"], "the chrome ID written by earlier PUSH Admin builds approves the google-chrome catalog entry")
+    config.apps.chromeDeadline = "2026-12-01T18:00:00Z"
+    check(config.apps.deadlineOverride(for: "google-chrome") == "2026-12-01T18:00:00Z" && config.apps.deadlineOverride(for: "chrome") == "2026-12-01T18:00:00Z",
+          "apps.chromeDeadline applies to the google-chrome catalog entry")
+    config.apps.deadline = "2026-12-05T18:00:00Z"
+    check(config.apps.deadlineOverride(for: "slack") == "2026-12-05T18:00:00Z", "other catalog apps use the all-app deadline override")
+    let legacy = CLIConfig.parse(yaml: "apps:\n  enabled: true\n  approved: \"all\"\n  installomatorPath: \"/usr/local/Installomator/Installomator.sh\"\n")
+    check(legacy.apps.enabled && legacy.apps.approved == "all", "an old config that still names installomatorPath loads; the key is ignored")
+}

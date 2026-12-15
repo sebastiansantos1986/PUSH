@@ -5,7 +5,7 @@ import AppKit
 
 struct SetupAdvisorCard:View {
     @EnvironmentObject var store:AdminStore
-    private var advice:[SetupAdvice] {SetupAdvisor.evaluate(store.document,catalogDate:store.lastChecked,catalogCached:store.catalogIsCached,providerPresent:store.readiness?.providerPresent,mistPresent:store.mistPath != nil)}
+    private var advice:[SetupAdvice] {SetupAdvisor.evaluate(store.document,catalogDate:store.lastChecked,catalogCached:store.catalogIsCached,mistPresent:store.mistPath != nil)}
     var body:some View {
         AdminCard {
             Label("Setup suggestions",systemImage:"sparkles").font(.headline)

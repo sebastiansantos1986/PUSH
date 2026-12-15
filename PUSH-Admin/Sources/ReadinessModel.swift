@@ -95,13 +95,13 @@ struct InstalledPolicySummary {
     var macEnabled: Bool, appsEnabled: Bool, entraEnabled: Bool, uptimeEnabled:Bool, dryRun: Bool
     var target: String, deadline: Date?, tracking: Bool
     var macHours: DashboardHours, entraHours: DashboardHours
-    var approved: [String], autoClosed: Bool, appReminders: Bool, providerPath: String
+    var approved: [String], autoClosed: Bool, appReminders: Bool
     init(_ config: DashboardConfig) {
         macEnabled=config.auto.enabled;appsEnabled=config.apps.enabled;entraEnabled=config.entra.enabled;uptimeEnabled=config.uptime.enabled;dryRun=config.debug.dryRun
         target=config.update.targetVersion;deadline=ISO8601DateFormatter().date(from:config.effectiveDeadline);tracking=config.auto.trackLatest
         macHours = .init(start:config.schedule.alertStartHour,end:config.schedule.alertEndHour,weekdays:config.schedule.skipWeekends,restricted:config.schedule.respectAlertWindow)
         entraHours = .init(start:config.entra.startHour,end:config.entra.endHour,weekdays:config.entra.weekdaysOnly)
-        approved=AppUpdatePolicy.ids(config.apps.approved);autoClosed=config.apps.autoUpdateClosed;appReminders=config.apps.notifyHourly;providerPath=config.apps.installomatorPath
+        approved=AppUpdatePolicy.ids(config.apps.approved).map(AppUpdatePolicy.canonicalAppID);autoClosed=config.apps.autoUpdateClosed;appReminders=config.apps.notifyHourly
     }
 }
 struct DashboardOSState: Decodable {
@@ -142,7 +142,6 @@ struct ReadinessSnapshot {
     var entraMonitor: MonitorReadiness
     var scheduled: [String:ObservedHealth]
     var manual: [String:ObservedHealth]
-    var providerPresent: Bool
     var preparation: DashboardPreparationState? = nil
     var calendar = Calendar.current
     static func stamp(_ date: Date?) -> String { date.map { $0.formatted(date:.abbreviated,time:.shortened) } ?? "Not recorded" }
@@ -209,11 +208,11 @@ struct ReadinessSnapshot {
         else if let deadline=p.deadline, deadline < now {mac.status="Deadline reached";mac.reason="The next eligible check follows your deadline-install policy. Authorization and preflight requirements still apply.";mac.tone = .attention;mac.nextStep="Review the deadline and installation policy before activating or forcing anything."}
         else if let toast, toast > now {mac.status="Waiting for eligibility";mac.reason="The toast is not yet eligible under its saved time and working hours. It can appear on a later monitor check.";mac.tone = .waiting}
         else {mac.status="Toast eligible";mac.reason="The saved toast is due. The next monitor check still evaluates meetings, user availability, and installation activity.";mac.tone = .waiting}
-        let approvedRecords = (apps?.apps ?? [:]).filter { p.approved.contains($0.key) }
+        let approvedRecords = (apps?.apps ?? [:]).filter { p.approved.contains(AdminAppCatalog.allKeyword) || p.approved.contains(AppUpdatePolicy.canonicalAppID($0.key)) }
         let pending = approvedRecords.filter { AppUpdatePolicy.newer($0.value.target ?? "",than:$0.value.installed ?? "") }
         let failures = approvedRecords.values.filter { ($0.result ?? "").hasPrefix("Skipped:") || ($0.result ?? "").hasPrefix("Update failed") }
         let appDate=(apps?.nextToast).flatMap {p.macHours.nextAllowed(max(now,$0),calendar:calendar)}
-        app.facts=[.init(label:"Approved apps",value:p.approved.isEmpty ? "None":p.approved.joined(separator:", ")),.init(label:"Last-known pending",value:String(pending.count)),.init(label:"Next toast eligible",value:p.appReminders ? Self.stamp(appDate):"Hourly reminders disabled"),.init(label:"Closed-app updates",value:p.autoClosed ? "Enabled":"Explicit request required"),.init(label:"Installomator file",value:providerPresent ? "Present · engine verifies trust":"Not found"),.init(label:"Monitor",value:mainMonitor.title)]
+        app.facts=[.init(label:"Approved apps",value:p.approved.isEmpty ? "None":p.approved.joined(separator:", ")),.init(label:"Last-known pending",value:String(pending.count)),.init(label:"Next toast eligible",value:p.appReminders ? Self.stamp(appDate):"Hourly reminders disabled"),.init(label:"Closed-app updates",value:p.autoClosed ? "Enabled":"Explicit request required"),.init(label:"Monitor",value:mainMonitor.title)]
         app.nextStep="Review approvals and saved per-app results in App Updates."
         if !p.appsEnabled {app.status="Disabled by policy";app.reason="Third-party app management is opt-in and currently disabled.";app.tone = .inactive}
         else if p.dryRun {app.status="Dry run";app.reason="No live app checks, reminders, or updates are run.";app.tone = .inactive}
@@ -222,7 +221,6 @@ struct ReadinessSnapshot {
         else if mainMonitor.blocksAutomation {app.status=mainMonitor.title;app.reason=mainMonitor.reason;app.tone = .attention;app.route = .monitoring;app.nextStep="Review Deployment to enable macOS/app monitoring explicitly."}
         else if approvedRecords.isEmpty {app.status="Not checked";app.reason="There are no saved results for the currently approved apps.";app.tone = .waiting}
         else if !failures.isEmpty {app.status="Check needs attention";app.reason="\(failures.count) approved app result(s) were skipped or failed. Review their saved reasons.";app.tone = .attention}
-        else if !pending.isEmpty && !providerPresent {app.status="Update provider missing";app.reason="Checks and previews can work, but actual updates need the configured administrator-owned Installomator provider.";app.tone = .attention}
         else if pending.values.contains(where:{ ($0.result ?? "").lowercased().contains("open") }) {app.status="Apps were open at last check";app.reason="PUSH leaves open apps running. Close them when ready; the next check reassesses them.";app.tone = .waiting}
         else if !pending.isEmpty {app.status="\(pending.count) saved update(s) pending";app.reason=p.autoClosed ? "Automatic closed-app updates are enabled; the engine rechecks eligibility before updating.":"A user or admin must request app updates. No automatic installation is inferred.";app.tone = .waiting}
         else {app.status="No saved updates pending";app.reason="Saved approved-app results show no pending updates. This refresh did not query vendors.";app.tone = .good}

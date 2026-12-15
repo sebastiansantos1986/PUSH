@@ -99,7 +99,7 @@ struct ReadinessReader {
         let reg=monitor("entra","com.push.entra-registration",policy?.entraEnabled == true,300,scheduled["entra"])
         let version=Bundle(path:base+"/push-ui.app")?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "Unknown"
         let osVersion=ProcessInfo.processInfo.operatingSystemVersion
-        var snapshot = ReadinessSnapshot(capturedAt:now,engineVersion:version,engineInstalled:FileManager.default.isExecutableFile(atPath:base+"/push-cli"),policy:policy,configIssue:configIssue,os:os,osIssue:osIssue,apps:apps,appsIssue:appsIssue,entra:entra,entraIssue:entraIssue,mainMonitor:main,entraMonitor:reg,scheduled:scheduled,manual:manual,providerPresent:FileManager.default.fileExists(atPath:policy?.providerPath ?? ""),runningOS:"\(osVersion.majorVersion).\(osVersion.minorVersion).\(osVersion.patchVersion)")
+        var snapshot = ReadinessSnapshot(capturedAt:now,engineVersion:version,engineInstalled:FileManager.default.isExecutableFile(atPath:base+"/push-cli"),policy:policy,configIssue:configIssue,os:os,osIssue:osIssue,apps:apps,appsIssue:appsIssue,entra:entra,entraIssue:entraIssue,mainMonitor:main,entraMonitor:reg,scheduled:scheduled,manual:manual,runningOS:"\(osVersion.majorVersion).\(osVersion.minorVersion).\(osVersion.patchVersion)")
         var preparationIssue:String?
         snapshot.preparation=read("preparation.json",as:DashboardPreparationState.self,issue:&preparationIssue)
         return snapshot
