@@ -343,7 +343,10 @@ func launchUIAsUser(_ cmd: String) {
 
 /// Launch push-ui BLOCKING in the console user's GUI session.
 /// Returns the exit code. Times out after timeoutMinutes (default 15).
-func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> Void)? = nil) -> Int32 {
+/// The controller finishes as soon as a valid receipt exists, whether or not
+/// push-ui is still running (app prompts keep their window open to show progress).
+/// `onReceipt` gets that receipt; it never changes the returned code.
+func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> Void)? = nil, onReceipt: ((PopupResultReceipt) -> Void)? = nil) -> Int32 {
     let console=consoleUser()
     let audit=NotificationAttempt(command:cmd,uid:console?.uid)
     guard let user=console else{return audit.finish(101)}
@@ -403,17 +406,19 @@ func runUIBlocking(_ cmd: String, timeoutMinutes: Int = 15, onDisplayed: (() -> 
             RuntimeHealthScope.phase("waitingForUser","Waiting for a response to the visible PUSH prompt")
             cliLog("[UI] Window reported visible in the console session")
         }
-        var receipt:Int32?
+        var receiptValue:PopupResultReceipt?
         // The session folder is owned by the desktop user, who can swap the receipt
         // for a symlink, FIFO or device at any time: read it only through the
         // opened descriptor (see OwnedFileRead), never by path.
-        if let bytes=OwnedFileRead.read(resultFile.path,ownerUID:UInt32(user.uid),maxBytes:4096) {receipt=PopupResultReceipt.decode(bytes,session:session.lastPathComponent)}
+        if let bytes=OwnedFileRead.read(resultFile.path,ownerUID:UInt32(user.uid),maxBytes:4096) {receiptValue=PopupResultReceipt.decodeReceipt(bytes,session:session.lastPathComponent)}
+        let receipt:Int32?=receiptValue?.code
         let launcherExited = !process.isRunning
         if launcherExited && !recordedLauncherExit {recordedLauncherExit=true;cliLog("[UI] Launcher exited with status \(process.terminationStatus); waiting for the popup receipt independently")}
         let launcherFailed=launcherExited && (process.terminationReason != .exit || process.terminationStatus != 0)
         let decision=PopupSessionPolicy.decision(visible:visible,receipt:receipt,launcherFailure:launcherFailed,startupExpired:Date()>=startup,responseExpired:Date()>=timeout)
         if case .finish(let code)=decision {
             stop()
+            if visible, let receiptValue, receiptValue.code == code { onReceipt?(receiptValue) }
             if !visible {diagnostic();cliLog("[UI] No visible-window acknowledgement; controller result \(code)")}
             else if code==100 {cliLog("[UI] No user response before timeout")}
             else {cliLog("[UI] Popup response receipt: \(code)")}

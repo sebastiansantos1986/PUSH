@@ -18,39 +18,7 @@ import Darwin
 import Glibc
 #endif
 
-/// Reads a small file written by a less-privileged account, as root, without
-/// trusting the path: O_NOFOLLOW (no symlink), O_NONBLOCK (a FIFO cannot hang
-/// the reader), then fstat on the opened descriptor (regular file, owner,
-/// single link, size) and at most maxBytes + 1 bytes read from that descriptor
-/// (so /dev/zero-style or growing files cannot exhaust memory).
-enum OwnedFileRead {
-    static func read(_ path: String, ownerUID: UInt32, maxBytes: Int) -> Data? {
-        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_uid == ownerUID,
-              info.st_nlink == 1, info.st_size >= 0, Int(info.st_size) <= maxBytes else { return nil }
-        var buffer = [UInt8](repeating: 0, count: maxBytes + 1)
-        var total = 0
-        while total < buffer.count {
-            let count = buffer.withUnsafeMutableBytes { raw in Glibc_or_Darwin_read(fd, raw.baseAddress! + total, raw.count - total) }
-            if count < 0 { return nil }
-            if count == 0 { break }
-            total += count
-        }
-        guard total <= maxBytes else { return nil }
-        return Data(buffer[0..<total])
-    }
-}
-
-@inline(__always) private func Glibc_or_Darwin_read(_ fd: Int32, _ pointer: UnsafeMutableRawPointer, _ count: Int) -> Int {
-    #if canImport(Darwin)
-    return Darwin.read(fd, pointer, count)
-    #else
-    return Glibc.read(fd, pointer, count)
-    #endif
-}
+// OwnedFileRead lives in Shared/AppProgress.swift (push-ui reads root's progress file with it).
 
 /// User-supplied free text (deferral reasons) is stored, logged, shown in HTML
 /// and reported to Jamf. Make it one safe line first.

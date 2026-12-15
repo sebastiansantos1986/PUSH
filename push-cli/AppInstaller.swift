@@ -207,8 +207,9 @@ enum AppPatchEngine {
     /// version. Throws `AppPatchRefusal.notNewer` when the download is not newer
     /// (nothing changed), any other refusal or error when something failed (the
     /// installed app is left as it was, or restored).
+    /// `progress` reports each step to the progress window (see AppProgressWriter).
     static func update(entry: AppCatalogEntry, installed: InstalledAppInfo, installedTeam: String?, release: ResolvedRelease,
-                       limits: AppPatchLimits, osVersion: String) throws -> AppBundleVersion {
+                       limits: AppPatchLimits, osVersion: String, progress: AppPatchProgress? = nil) throws -> AppBundleVersion {
         guard AppPatchGate.isSecureURL(release.url) else { throw AppPatchRefusal.insecureURL }
         if let length = release.length, length > limits.maxBytes { throw AppPatchRefusal.tooLarge }
         if let candidate = release.version, !AppBundleVersion.isUpgrade(candidate, over: installed.version),
@@ -220,7 +221,13 @@ enum AppPatchEngine {
 
         let file = work.appendingPathComponent("download." + release.packageType.rawValue)
         log("Downloading " + entry.name + " from " + (URL(string: release.url)?.host ?? "vendor"))
-        try AppNetwork.download(release.url, to: file, maxBytes: limits.maxBytes, timeout: limits.timeout)
+        progress?(.downloading(written: 0, expected: release.length ?? -1))
+        var onBytes: ((Int64, Int64) -> Void)? = nil
+        if let report = progress {
+            onBytes = { written, expected in report(.downloading(written: written, expected: expected)) }
+        }
+        try AppNetwork.download(release.url, to: file, maxBytes: limits.maxBytes, timeout: limits.timeout, progress: onBytes)
+        progress?(.verifying)
 
         if let expected = entry.sha256 {
             guard try sha256Hex(of: file) == expected else { throw AppPatchRefusal.checksumMismatch }
@@ -239,19 +246,19 @@ enum AppPatchEngine {
 
         switch release.packageType {
         case .pkg:
-            return try installPackage(file, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion)
+            return try installPackage(file, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion, progress: progress)
         case .zip:
             let unpacked = work.appendingPathComponent("unpacked")
             guard runTool("/usr/bin/ditto", ["-x", "-k", file.path, unpacked.path], timeout: 1800).status == 0 else {
                 throw AppInstallError("The zip archive could not be expanded.")
             }
-            return try installFromFolder(unpacked, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion)
+            return try installFromFolder(unpacked, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion, progress: progress)
         case .dmg:
             let mountRoot = work.appendingPathComponent("mount")
             try FileManager.default.createDirectory(at: mountRoot, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let mountPoint = try attach(file, under: mountRoot)
             defer { detach(mountPoint) }
-            return try installFromFolder(mountPoint, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion)
+            return try installFromFolder(mountPoint, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion, progress: progress)
         }
     }
 
@@ -321,12 +328,12 @@ enum AppPatchEngine {
     }
 
     static func installFromFolder(_ folder: URL, entry: AppCatalogEntry, installed: InstalledAppInfo, installedTeam: String?,
-                                  work: URL, osVersion: String) throws -> AppBundleVersion {
+                                  work: URL, osVersion: String, progress: AppPatchProgress? = nil) throws -> AppBundleVersion {
         let payload = try findPayload(in: folder, bundleID: entry.bundleID)
         if let pkg = payload.pkg {
             let copy = work.appendingPathComponent("payload.pkg")
             guard runTool("/usr/bin/ditto", [pkg.path, copy.path], timeout: 1800).status == 0 else { throw AppInstallError("The package could not be copied.") }
-            return try installPackage(copy, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion)
+            return try installPackage(copy, entry: entry, installed: installed, installedTeam: installedTeam, work: work, osVersion: osVersion, progress: progress)
         }
         guard let app = payload.app else { throw AppInstallError("No app in the download.") }
         let staged = work.appendingPathComponent("staged").appendingPathComponent(installed.url.lastPathComponent)
@@ -334,6 +341,8 @@ enum AppPatchEngine {
         guard runTool("/usr/bin/ditto", [app.path, staged.path], timeout: 1800).status == 0 else { throw AppInstallError("The app could not be copied from the download.") }
         let candidate = try verifyApp(staged, entry: entry, installed: installed, installedTeam: installedTeam, osVersion: osVersion)
         try requireClosed(entry, installed: installed)
+        // From here until replaceApp returns the window cannot be closed.
+        progress?(.installing)
         try replaceApp(staged: staged, installed: installed, expectedTeam: entry.teamID, expected: candidate.version)
         return candidate.version
     }
@@ -428,7 +437,7 @@ enum AppPatchEngine {
     /// Signature, Gatekeeper, Team ID and version are checked before `installer` runs.
     /// The installed app is copied aside first and restored if the result does not verify.
     static func installPackage(_ pkg: URL, entry: AppCatalogEntry, installed: InstalledAppInfo, installedTeam: String?,
-                               work: URL, osVersion: String) throws -> AppBundleVersion {
+                               work: URL, osVersion: String, progress: AppPatchProgress? = nil) throws -> AppBundleVersion {
         // A discovered entry's Team ID comes from whoever controls the installed copy;
         // never let it run a vendor package's scripts as root.
         guard !entry.isDiscovered else { throw AppInstallError("Installer packages are never run for discovered apps; update it with the catalog instead.") }
@@ -452,6 +461,7 @@ enum AppPatchEngine {
             throw AppInstallError("Could not keep a copy of the installed app; nothing was installed.")
         }
         try requireClosed(entry, installed: installed)
+        progress?(.installing)
         let (output, status) = runTool("/usr/sbin/installer", ["-pkg", pkg.path, "-target", "/"], timeout: 1800)
         do {
             guard status == 0 else {

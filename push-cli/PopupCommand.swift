@@ -66,6 +66,7 @@ struct PopupCommand {
         if state == "appUpdates", let text = argValue("--apps-mode",in:args) {
             guard let mode = AppPromptMode.from(text) else { cliError("App prompt mode must be one of: " + AppPromptMode.allCases.map(\.rawValue).joined(separator:", ")); return }
             cmd += " --apps-mode " + mode.rawValue
+            if mode == .progress, argValue("--apps-simulate", in:args) == "stalled" { cmd += " --apps-simulate stalled" }
         }
         if state == "entraRegistration", let text = argValue("--entra-stage",in:args) {
             guard let stage = Int(text), (1...4).contains(stage) else { cliError("Entra preview stage must be 1–4."); return }
@@ -91,6 +92,11 @@ struct PopupCommand {
         cliPrint("Opening \(state) preview… Waiting for the window, then your button choice. Control+C cancels this Terminal command.")
         let exitCode = runUIBlocking(cmd)
         let message = popupResultMessage(state: state, exitCode: exitCode)
+        if state == "appUpdates", argValue("--apps-mode", in:args) == AppPromptMode.progress.rawValue {
+            // The progress preview has no choice to report; Done/Close only closes it.
+            cliPrint("Progress preview closed (" + message + "). Nothing was downloaded or installed.")
+            return
+        }
         if exitCode == 3, state != "toast",
            let date = readConsoleUserSidecar("/tmp/push-scheduled-until")?.trimmingCharacters(in:.whitespacesAndNewlines), !date.isEmpty {
             cliSuccess("User scheduled a reminder for \(date)")

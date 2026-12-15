@@ -104,6 +104,12 @@
         HWCFCL = {isa = PBXBuildFile; fileRef = HWCF; };
         DSGNUI = {isa = PBXBuildFile; fileRef = DSGNF; };
         DSGNPV = {isa = PBXBuildFile; fileRef = DSGNF; };
+        APROGUI = {isa = PBXBuildFile; fileRef = APROGF; };
+        APROGCL = {isa = PBXBuildFile; fileRef = APROGF; };
+        APROGPV = {isa = PBXBuildFile; fileRef = APROGF; };
+        APVIEWUI = {isa = PBXBuildFile; fileRef = APVIEWF; };
+        APVIEWPV = {isa = PBXBuildFile; fileRef = APVIEWF; };
+        APWRITCL = {isa = PBXBuildFile; fileRef = APWRITF; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -175,6 +181,9 @@
         HWF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppleHardwarePolicy.swift; sourceTree = SOURCE_ROOT; };
         HWRF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppleHardwareReader.swift; sourceTree = SOURCE_ROOT; };
         DSGNF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+        APROGF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppProgress.swift; sourceTree = SOURCE_ROOT; };
+        APVIEWF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppProgressView.swift; sourceTree = "<group>"; };
+        APWRITF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppProgressWriter.swift; sourceTree = "<group>"; };
         SNOTF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneNoticeView.swift; sourceTree = "<group>"; };
         SNOTP = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneNoticePresenter.swift; sourceTree = "<group>"; };
         HWCF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareAndNotices.swift; sourceTree = "<group>"; };
@@ -235,6 +244,7 @@
 				F217 /* DownloadCommand.swift */,
 				F218 /* ExtrasCommand.swift */,
                 FAPP001 /* AppUpdates.swift */,
+                APWRITF,
                 APPCAT0, APPINS0, APPDIS0, DRYGATE0,
                 FENT001 /* EntraNudge.swift */,
                 FHEALTH1 /* RuntimeHealth.swift */,
@@ -267,7 +277,7 @@
 		GRP_ROOT = {
 			isa = PBXGroup;
 			children = (
-                SS00, APPPOL0,
+                SS00, APPPOL0, APROGF,
                 VSHARED, RSHF001, USHF001, PEXF, HWF, HWRF, MJD_POL,
 				GRP_UI /* push-ui */,
 				GRP_CLI /* push-cli */,
@@ -286,7 +296,7 @@
 				F104 /* SharedComponents.swift */,
 				F105 /* PopupViews.swift */,
 				F106 /* PUSH.icns */,
-                WALLUF1, RECV001, STATUSF1, MJD_VIEW, MJD_PRES, SNOTF, SNOTP, DSGNF,
+                WALLUF1, RECV001, STATUSF1, MJD_VIEW, MJD_PRES, SNOTF, SNOTP, DSGNF, APVIEWF,
 			);
 			path = "push-ui";
 			sourceTree = "<group>";
@@ -431,7 +441,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                SS01, APPPOLUI,
+                SS01, APPPOLUI, APROGUI, APVIEWUI,
                 PEXFUI, HWFUI, HWRFUI, SNOTFUI, SNOTPUI, MJD_PUI, MJD_VUI, MJD_PRUI, VUI0001, STATUSUI, STATUSCF, RECUI01, RSHUI01, USHUI01, DSGNUI,
                 WALLU01,
 				U101 /* main.swift in Sources */,
@@ -448,7 +458,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 IS01,
-                SS02, APPPOLCL,
+                SS02, APPPOLCL, APROGCL, APWRITCL,
                 PEXFCL, HWFCL, HWRFCL, HWCFCL, MJD_PCL, MJD_CCLI, VCLI001, RECSTR1, URQSTR1, RSHCL01, USHCL01,
 				U201 /* main.swift in Sources */,
 				U202 /* CLIHelpers.swift in Sources */,
@@ -489,7 +499,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                SS03, APPPOLPV,
+                SS03, APPPOLPV, APROGPV, APVIEWPV,
                 PEXFPV, HWFPV, HWRFPV, SNOTFPV, MJD_PPV, MJD_VPV, VPREV01, RECUI02, RSHPV01, USHPV01, DSGNPV,
 				U301 /* PreviewApp.swift in Sources */,
 				U302 /* UIConfig.swift in Sources */,

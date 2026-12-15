@@ -51,6 +51,12 @@ struct AppUpdateOutcome {
     let entry: AppCatalogEntry
     let result: AppUpdateResult
 }
+/// The user's answer to an app prompt, and the progress writer push-ui follows
+/// when its window stayed open to show the update.
+struct AppPromptAnswer {
+    let code: Int32
+    let progress: AppProgressWriter?
+}
 extension AppRunTally {
     mutating func add(_ outcomes: [AppUpdateOutcome]) {
         for outcome in outcomes {
@@ -112,12 +118,25 @@ enum AppPatchState {
                                    open:!app.running.isEmpty, bundleID:app.entry.bundleID)
         }
     }
-    /// Shows the app-updates window to the logged-in user and waits for the answer.
-    static func showPrompt(_ notices: [AppUpdateNotice], mode: AppPromptMode) -> Int32 {
+    /// Shows the app-updates window to the logged-in user and waits for the answer:
+    /// the receipt, not the window closing. After Update / Quit & update push-ui keeps
+    /// the same window open as a progress view; `progress` is then the writer it
+    /// follows (nil when push-ui did not confirm it, e.g. an older push-ui).
+    static func showPrompt(_ notices: [AppUpdateNotice], mode: AppPromptMode) -> AppPromptAnswer {
         guard !notices.isEmpty, notices.count <= AppUpdatePromptPolicy.maxPerPrompt,
-              let payload = try? JSONEncoder().encode(notices).base64EncodedString() else { return 99 }
-        let command = shellArgument(resolveUIBinary()) + " --state appUpdates --apps-mode " + mode.rawValue + " --config " + shellArgument(resolvedConfigPath ?? "") + " --apps-payload " + shellArgument(payload)
-        return runUIBlocking(command)
+              let payload = try? JSONEncoder().encode(notices).base64EncodedString() else { return AppPromptAnswer(code: 99, progress: nil) }
+        var command = shellArgument(resolveUIBinary()) + " --state appUpdates --apps-mode " + mode.rawValue + " --config " + shellArgument(resolvedConfigPath ?? "") + " --apps-payload " + shellArgument(payload)
+        let writer = AppProgressWriter(rows: AppProgressWriter.initialRows(notices, mode: mode))
+        if let writer { command += " --progress-session " + writer.session }
+        else { cliLog("[Apps] The progress folder could not be prepared; the prompt closes after the choice and a toast follows") }
+        var followed = false
+        let code = runUIBlocking(command, onReceipt: { receipt in
+            followed = AppProgressHandoff.windowShowsResult(receipt: receipt, session: writer?.session)
+        })
+        guard followed, let writer else { writer?.discard(); return AppPromptAnswer(code: code, progress: nil) }
+        writer.begin()
+        cliLog("[Apps] The prompt stays open and shows progress (session " + writer.session + ")")
+        return AppPromptAnswer(code: code, progress: writer)
     }
     /// Unknown process state counts as open.
     static func isOpen(_ entry: AppCatalogEntry) -> Bool {
@@ -126,11 +145,13 @@ enum AppPatchState {
         return !(AppBundleInspector.running(names) ?? names).isEmpty
     }
     /// Reopens an app PUSH asked to quit, in the logged-in user's session (no shell).
-    static func reopenForUser(_ entry: AppCatalogEntry) {
-        guard let user = consoleUser(), AppCatalogValidator.isValidInstallPath(entry.installPath) else { return }
+    @discardableResult
+    static func reopenForUser(_ entry: AppCatalogEntry) -> Bool {
+        guard let user = consoleUser(), AppCatalogValidator.isValidInstallPath(entry.installPath) else { return false }
         let result = runTool("/bin/launchctl", ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--", "/usr/bin/open", entry.installPath], timeout:30)
-        if result.status == 0 { cliPrint("Reopened " + entry.name + " for the user.") }
-        else { cliWarning("Could not reopen " + entry.name + "; the user can open it from Applications.") }
+        if result.status == 0 { cliPrint("Reopened " + entry.name + " for the user."); return true }
+        cliWarning("Could not reopen " + entry.name + "; the user can open it from Applications.")
+        return false
     }
     static func writeReport(_ entries: [AppCatalogEntry], _ state: ManagedAppsState, catalogVersion: String) {
         let report = AppPatchReport(generatedAt: Date(), catalogVersion: catalogVersion, apps: reportItems(entries, state))
@@ -141,7 +162,7 @@ enum AppPatchState {
 
 struct AppUpdatesCommand {
     let args: [String]
-    static let usage = "Usage: push-cli apps status|report [--json]|check|discover|catalog [list|validate|teams]|notify|preview [prompt|quit|done|doneQuiet]|update <id|all> [--no-prompt] [--dry-run] [--force]"
+    static let usage = "Usage: push-cli apps status|report [--json]|check|discover|catalog [list|validate|teams]|notify|preview [prompt|quit|progress [--stalled]|done|doneQuiet]|update <id|all> [--no-prompt] [--dry-run] [--force]"
     private var file: String { managedBase + "/apps-state.json" }
     /// `apps update <id|all>`: the first word after "update" that is not a flag.
     private var updateTarget: String? {
@@ -161,7 +182,9 @@ struct AppUpdatesCommand {
         case "preview":
             let mode = args.dropFirst().first ?? "prompt"
             guard AppPromptMode.from(mode) != nil else { cliError(Self.usage); return }
-            PopupCommand(args:["appUpdates","--apps-mode",mode]).run(); return
+            // progress: a simulated run on fake timings; nothing is downloaded or installed.
+            let simulate = mode == AppPromptMode.progress.rawValue && args.contains("--stalled") ? ["--apps-simulate","stalled"] : []
+            PopupCommand(args:["appUpdates","--apps-mode",mode] + simulate).run(); return
         case "report": AppReportPrinter.run(json:args.contains("--json")); return
         case "catalog": AppCatalogCommand(args:Array(args.dropFirst())).run(); return
         default: break
@@ -343,10 +366,12 @@ struct AppUpdatesCommand {
         }
         guard !listed.isEmpty else { return false }
         cliPrint("Asking the logged-in user before updating: " + listed.map(\.entry.name).joined(separator:", "))
-        let code = AppPatchState.showPrompt(notices, mode:.prompt)
+        let answer = AppPatchState.showPrompt(notices, mode:.prompt)
+        let code = answer.code
         let response = AppUpdatePromptPolicy.response(code)
         let ids = AppUpdatePromptPolicy.approvedForInstall(response, shown:listed.map { AppPromptCandidate(id:$0.entry.id, open:!$0.running.isEmpty) })
         guard response == .update else {
+            answer.progress?.discard()
             cliPrint(AppUpdateWording.deferred(popupResultMessage(state:"appUpdates", exitCode:code)))
             tally.deferred += listed.count
             return false
@@ -355,12 +380,20 @@ struct AppUpdatesCommand {
         cliPrint("The user chose " + title + ".")
         for app in listed where !app.running.isEmpty {
             cliPrint(AppUpdateWording.openApp(app.entry.name))
+            answer.progress?.set(app.entry.id, .skippedOpen)
             tally.open += 1
         }
-        let outcomes = update(listed.filter { ids.contains($0.entry.id) }, entries:entries, catalogVersion:catalogVersion, state:&state)
+        let outcomes = update(listed.filter { ids.contains($0.entry.id) }, entries:entries, catalogVersion:catalogVersion, state:&state, progress:answer.progress)
+        answer.progress?.finish()
         tally.add(outcomes)
-        showDoneToast(outcomes, quiet:false)
+        finishedToast(outcomes, progressWindowShown:answer.progress != nil)
         return true
+    }
+
+    /// The separate "updated" toast only when no progress window showed the result.
+    private func finishedToast(_ outcomes: [AppUpdateOutcome], progressWindowShown: Bool) {
+        if AppProgressHandoff.showDoneToast(progressWindowShown:progressWindowShown) { showDoneToast(outcomes, quiet:false) }
+        else { cliLog("[Apps] The progress window showed the result; no separate toast") }
     }
 
     /// One pending app, and it is open: "<App> needs to close to update" with
@@ -376,16 +409,21 @@ struct AppUpdatesCommand {
             }
             notice.open = true
             cliPrint("Asking the logged-in user to quit " + app.entry.name + " so it can update.")
-            let code = AppPatchState.showPrompt([notice], mode:.quit)
+            let answer = AppPatchState.showPrompt([notice], mode:.quit)
+            let code = answer.code
             let response = AppUpdatePromptPolicy.response(code)
+            if response != .quitAndUpdate { answer.progress?.discard() }
             switch response {
             case .quitAndUpdate:
                 cliPrint("The user chose Quit & update; " + app.entry.name + " quit.")
-                let outcomes = update([PendingAppUpdate(entry:app.entry, running:[])], entries:entries, catalogVersion:catalogVersion, state:&state)
+                let outcomes = update([PendingAppUpdate(entry:app.entry, running:[])], entries:entries, catalogVersion:catalogVersion, state:&state, progress:answer.progress)
                 tally.add(outcomes)
-                // PUSH closed it at the user's request, so it reopens it either way.
-                if !AppPatchState.isOpen(app.entry) { AppPatchState.reopenForUser(app.entry) }
-                showDoneToast(outcomes, quiet:false)
+                // PUSH closed it at the user's request, so it reopens it either way
+                // (as the user, never as root), then the window shows the result.
+                var reopened = false
+                if !AppPatchState.isOpen(app.entry) { reopened = AppPatchState.reopenForUser(app.entry) }
+                answer.progress?.finish(note: reopened ? app.entry.name + " is open again." : nil)
+                finishedToast(outcomes, progressWindowShown:answer.progress != nil)
                 return
             case .quitTimedOut:
                 cliPrint(AppUpdateWording.quitTimedOut(app.entry.name))
@@ -539,7 +577,7 @@ struct AppUpdatesCommand {
     /// Installs `apps` (already approved by the user, an explicit --no-prompt run, or
     /// quiet closed-app policy). Open apps are never touched.
     @discardableResult
-    private func update(_ apps: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, automatically: Bool = false) -> [AppUpdateOutcome] {
+    private func update(_ apps: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, automatically: Bool = false, progress: AppProgressWriter? = nil) -> [AppUpdateOutcome] {
         let deferredAll = apps.map { AppUpdateOutcome(entry:$0.entry, result:.deferred) }
         guard !apps.isEmpty else { if !automatically { cliPrint("No approved installed apps need an update.") }; return [] }
         guard installationIsActive() == false, let os = try? loadStateForAction(), !os.installStarted else { cliPrint("Installation activity changed; app updates deferred."); return deferredAll }
@@ -555,7 +593,10 @@ struct AppUpdatesCommand {
             let entry = app.entry
             var record = state.apps[entry.id] ?? .init()
             var result: AppUpdateResult = .deferred
-            defer { state.apps[entry.id] = record; try? save(state); outcomes.append(AppUpdateOutcome(entry:entry, result:result)) }
+            defer {
+                state.apps[entry.id] = record; try? save(state); outcomes.append(AppUpdateOutcome(entry:entry, result:result))
+                progress?.record(entry.id, result:result, detail:record.lastError ?? record.detail)
+            }
             // Live policy is re-read immediately before any download or change.
             guard let live = try? loadConfig(), !live.debug.dryRun, live.apps.enabled,
                   entry.isDiscovered ? live.apps.autoPatchDiscovered : AppPatchState.approvedIDs(live, entries).contains(entry.id),
@@ -580,10 +621,16 @@ struct AppUpdatesCommand {
             RuntimeHealthScope.phase("updating","Updating closed app: " + entry.name)
             var release: ResolvedRelease?
             do {
+                progress?.set(entry.id, .downloading)
                 let resolved = try AppReleaseResolver.resolve(entry, osVersion:osVersion, arm64:arm64, installedFeed:installed.sparkleFeed)
                 release = resolved
+                var onStep: AppPatchProgress? = nil
+                if let progress {
+                    let id = entry.id
+                    onStep = { step in progress.step(id, step) }
+                }
                 let new = try AppPatchEngine.update(entry:entry, installed:installed, installedTeam:installedTeam, release:resolved,
-                                                    limits:AppPatchLimits.make(config:live.apps, entry:entry), osVersion:osVersion)
+                                                    limits:AppPatchLimits.make(config:live.apps, entry:entry), osVersion:osVersion, progress:onStep)
                 record.installed = AppPatchState.displayVersion(new)
                 record.lastSuccess = Date(); record.retryAfter = nil; record.lastError = nil; record.firstSeen = nil; record.deadline = nil
                 record.comparedFingerprint = resolved.fingerprint ?? record.sourceFingerprint; record.comparedAt = Date()

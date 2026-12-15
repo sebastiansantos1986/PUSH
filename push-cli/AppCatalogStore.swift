@@ -202,10 +202,14 @@ final class SecureTransfer: NSObject, URLSessionDownloadDelegate {
     private var outcome: Result<HTTPURLResponse, Error>?
     private var exceeded = false
     private var refusedRedirect = false
+    /// Bytes written and expected (-1 when the server sends no length), for the
+    /// progress window. Called on the session's delegate queue.
+    private let onProgress: ((Int64, Int64) -> Void)?
 
-    init(maxBytes: Int64, destination: URL?) {
+    init(maxBytes: Int64, destination: URL?, onProgress: ((Int64, Int64) -> Void)? = nil) {
         self.maxBytes = maxBytes
         self.destination = destination
+        self.onProgress = onProgress
     }
 
     private func finish(_ result: Result<HTTPURLResponse, Error>) {
@@ -224,7 +228,9 @@ final class SecureTransfer: NSObject, URLSessionDownloadDelegate {
         if totalBytesWritten > maxBytes || totalBytesExpectedToWrite > maxBytes {
             lock.lock(); exceeded = true; lock.unlock()
             downloadTask.cancel()
+            return
         }
+        onProgress?(totalBytesWritten, totalBytesExpectedToWrite)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
@@ -299,8 +305,9 @@ enum AppNetwork {
     }
 
     /// A full download into `destination`, which must not exist yet.
-    static func download(_ url: String, to destination: URL, maxBytes: Int64, timeout: TimeInterval) throws {
-        _ = try SecureTransfer(maxBytes: maxBytes, destination: destination).run(request(url), timeout: timeout)
+    static func download(_ url: String, to destination: URL, maxBytes: Int64, timeout: TimeInterval,
+                         progress: ((Int64, Int64) -> Void)? = nil) throws {
+        _ = try SecureTransfer(maxBytes: maxBytes, destination: destination, onProgress: progress).run(request(url), timeout: timeout)
     }
 
     /// A cheap "has the latest file changed?" signal for sources without a version

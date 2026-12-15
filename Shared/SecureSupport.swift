@@ -416,6 +416,10 @@ enum AppPromptMode: String, CaseIterable {
     case quit       // one open app: "In 5 minutes" / "Quit & update"
     case done       // completion toast after a prompted or manual update
     case doneQuiet  // completion toast after a quiet closed-app update
+    /// Preview only (`push-cli apps preview progress`): the progress window on a
+    /// simulated run. Real runs reach the progress view from `prompt` / `quit`
+    /// after the user's choice; push-ui refuses this mode without --manual-test.
+    case progress
     static func from(_ text: String?) -> AppPromptMode? { text.flatMap { AppPromptMode(rawValue:$0) } }
 }
 
