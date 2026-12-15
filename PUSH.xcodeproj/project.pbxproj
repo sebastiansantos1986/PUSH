@@ -32,6 +32,9 @@
         UAPP001 /* AppUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAPP001 /* AppUpdates.swift */; };
         IS01 = {isa = PBXBuildFile; fileRef = IS00; };
         SS01 = {isa = PBXBuildFile; fileRef = SS00; };
+        APPPOLUI = {isa = PBXBuildFile; fileRef = APPPOL0; };
+        APPPOLCL = {isa = PBXBuildFile; fileRef = APPPOL0; };
+        APPPOLPV = {isa = PBXBuildFile; fileRef = APPPOL0; };
         SS02 = {isa = PBXBuildFile; fileRef = SS00; };
         SS03 = {isa = PBXBuildFile; fileRef = SS00; };
 		D071844E2FA2875900AF3482 /* JamfCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = D071844C2FA2875900AF3482 /* JamfCommand.swift */; };
@@ -115,6 +118,7 @@
         FAPP001 /* AppUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdates.swift; sourceTree = "<group>"; };
         IS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallSafety.swift; sourceTree = "<group>"; };
         SS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SecureSupport.swift; sourceTree = SOURCE_ROOT; };
+        APPPOL0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppPatchPolicy.swift; sourceTree = SOURCE_ROOT; };
 		D071844C2FA2875900AF3482 /* JamfCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JamfCommand.swift; sourceTree = "<group>"; };
 		D0F102F42FA40480007894F8 /* UptimeCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UptimeCheck.swift; sourceTree = "<group>"; };
 		D0F102F62FA40504007894F8 /* AutoCheckCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoCheckCommand.swift; sourceTree = "<group>"; };
@@ -251,7 +255,7 @@
 		GRP_ROOT = {
 			isa = PBXGroup;
 			children = (
-                SS00,
+                SS00, APPPOL0,
                 VSHARED, RSHF001, USHF001, PEXF, HWF, HWRF, MJD_POL,
 				GRP_UI /* push-ui */,
 				GRP_CLI /* push-cli */,
@@ -415,7 +419,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                SS01,
+                SS01, APPPOLUI,
                 PEXFUI, HWFUI, HWRFUI, SNOTFUI, SNOTPUI, MJD_PUI, MJD_VUI, MJD_PRUI, VUI0001, STATUSUI, STATUSCF, RECUI01, RSHUI01, USHUI01,
                 WALLU01,
 				U101 /* main.swift in Sources */,
@@ -432,7 +436,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 IS01,
-                SS02,
+                SS02, APPPOLCL,
                 PEXFCL, HWFCL, HWRFCL, HWCFCL, MJD_PCL, MJD_CCLI, VCLI001, RECSTR1, URQSTR1, RSHCL01, USHCL01,
 				U201 /* main.swift in Sources */,
 				U202 /* CLIHelpers.swift in Sources */,
@@ -472,7 +476,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                SS03,
+                SS03, APPPOLPV,
                 PEXFPV, HWFPV, HWRFPV, SNOTFPV, MJD_PPV, MJD_VPV, VPREV01, RECUI02, RSHPV01, USHPV01,
 				U301 /* PreviewApp.swift in Sources */,
 				U302 /* UIConfig.swift in Sources */,

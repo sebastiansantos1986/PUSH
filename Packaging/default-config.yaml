@@ -43,6 +43,10 @@ apps:
   autoUpdateClosed: false
   notifyHourly: true
   graceDays: 7
+  # PUSH's own app engine (no Installomator). Sparkle apps outside the catalog
+  # are discovered and reported; patching them needs autoPatchDiscovered.
+  discoverSparkle: true
+  autoPatchDiscovered: false
 
 # Registration reminders are opt-in and do not assess cloud compliance.
 entra:

@@ -99,6 +99,11 @@ struct ConfigCommand {
         case "apps.autoUpdateClosed": return "\(config.apps.autoUpdateClosed)"
         case "apps.notifyHourly": return "\(config.apps.notifyHourly)"
         case "apps.installomatorPath": return config.apps.installomatorPath
+        case "apps.discoverSparkle": return "\(config.apps.discoverSparkle)"
+        case "apps.autoPatchDiscovered": return "\(config.apps.autoPatchDiscovered)"
+        case "apps.maxDownloadMB": return "\(config.apps.maxDownloadMB)"
+        case "apps.downloadTimeoutMinutes": return "\(config.apps.downloadTimeoutMinutes)"
+        case "apps.latestCheckHours": return "\(config.apps.latestCheckHours)"
         case "auto.trackLatest": return "\(config.auto.trackLatest)"
         case "auto.useMist": return "\(config.auto.useMist)"
         case "update.automaticDeadline": return config.update.automaticDeadline
