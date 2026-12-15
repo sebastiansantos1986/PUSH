@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fixture only: fictitious Acme Widget appcast. No real vendor or URL. -->
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Acme Widget</title>
+    <item>
+      <title>Version 2.4.0</title>
+      <sparkle:version>240</sparkle:version>
+      <sparkle:shortVersionString>2.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://updates.acme.example/widget/AcmeWidget-2.4.0.zip" length="1048576" type="application/octet-stream"
+                 sparkle:edSignature="c2lnbmF0dXJlLXBsYWNlaG9sZGVyLW5vdC1yZWFs"/>
+    </item>
+    <item>
+      <title>Version 2.5.0</title>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://updates.acme.example/widget/AcmeWidget-2.5.0.dmg" length="2097152" type="application/octet-stream"
+                 sparkle:version="250" sparkle:shortVersionString="2.5.0"/>
+      <sparkle:deltas>
+        <enclosure url="https://updates.acme.example/widget/AcmeWidget-240-250.delta" sparkle:version="250" sparkle:deltaFrom="240" length="1024"/>
+      </sparkle:deltas>
+    </item>
+    <item>
+      <title>Version 2.6.0 beta</title>
+      <sparkle:channel>beta</sparkle:channel>
+      <enclosure url="https://updates.acme.example/widget/AcmeWidget-2.6.0b1.zip" sparkle:version="260" sparkle:shortVersionString="2.6.0b1" length="1024"/>
+    </item>
+    <item>
+      <title>Version 9.9.9 over plain HTTP</title>
+      <enclosure url="http://updates.acme.example/widget/AcmeWidget-9.9.9.zip" sparkle:version="999" sparkle:shortVersionString="9.9.9" length="1024"/>
+    </item>
+    <item>
+      <title>Version 3.0.0 for another OS</title>
+      <enclosure url="https://updates.acme.example/widget/AcmeWidget-3.0.0.exe" sparkle:version="300" sparkle:shortVersionString="3.0.0" sparkle:os="windows" length="1024"/>
+    </item>
+    <item>
+      <title>Version 2.7.0 needs a future macOS</title>
+      <sparkle:minimumSystemVersion>99.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://updates.acme.example/widget/AcmeWidget-2.7.0.zip" sparkle:version="270" sparkle:shortVersionString="2.7.0" length="1024"/>
+    </item>
+  </channel>
+</rss>

@@ -34,8 +34,11 @@ func printHelp() {
   entra preview --stage 1 Safe preview of reminder stage 1–4
   entra install-daemon    Enable separate 5-minute registration monitor
   entra uninstall-daemon Pause registration monitoring
-  apps status             Show approved app policy and saved results
-  apps check              Check approved installed apps; no app downloads or installs
+  apps status             Show app policy, catalog and last report summary
+  apps check              Check installed catalog apps; no app downloads or installs
+  apps report [--json]    Show the app patching report (no sudo needed)
+  apps discover           List Sparkle apps outside the catalog (report only)
+  apps catalog list|validate|teams  Inspect the app catalog; teams compares installed Team IDs
   apps preview            Safe grouped-app toast test
   apps notify             Show a LIVE app toast (Update can start app updates)
   apps update all         Update eligible approved CLOSED apps (real action)

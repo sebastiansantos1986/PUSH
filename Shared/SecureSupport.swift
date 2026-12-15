@@ -361,11 +361,6 @@ enum AppUpdatePolicy {
         // Allow small catalog-duration differences when the daemon itself polls hourly.
         next.timeIntervalSince(now) <= 60
     }
-    static func installArguments(_ app: ApprovedApp) -> [String] {
-        // INSTALL=force selects the package path instead of vendor updater tools.
-        // PUSH has already required a newer target; blocking processes still cause a safe exit.
-        [app.label, "DEBUG=0", "NOTIFY=silent", "BLOCKING_PROCESS_ACTION=silent_fail", "REOPEN=no", "SYSTEMOWNER=1", "IGNORE_APP_STORE_APPS=no", "INSTALL=force"]
-    }
 }
 struct AppUpdateNotice: Codable, Identifiable {
     var id: String
@@ -381,7 +376,11 @@ struct AppUpdateNotice: Codable, Identifiable {
     static func decodePayload(_ value: String) -> [AppUpdateNotice]? {
         guard value.utf8.count <= 8192, let data = Data(base64Encoded:value),
               let result = try? JSONDecoder().decode([AppUpdateNotice].self,from:data), !result.isEmpty, result.count <= 3,
-              result.allSatisfy({ ApprovedApp.catalog.map(\.id).contains($0.id) && $0.name.count <= 80 && AppUpdatePolicy.version($0.installed) != nil && AppUpdatePolicy.version($0.target) != nil && $0.deadline.count <= 80 }) else { return nil }
+              // Any well-formed catalog or discovered id: the prompt only displays these
+              // values; push-cli re-checks policy before it changes anything.
+              result.allSatisfy({ AppCatalogValidator.isValidID($0.id) && !$0.name.isEmpty && $0.name.count <= 80
+                  && !$0.name.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 })
+                  && AppVersion($0.installed) != nil && (AppVersion($0.target) != nil || $0.target == "latest") && $0.deadline.count <= 80 }) else { return nil }
         return result
     }
 }

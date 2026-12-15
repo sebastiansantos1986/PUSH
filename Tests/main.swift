@@ -373,12 +373,6 @@ for enabled in [false,true] {
 }
 check(!AppUpdatePolicy.shouldInstall(id:"unreviewed",approved:"unreviewed",enabled:true,installed:"1.0",target:"2.0",running:false), "an unreviewed label can never execute")
 check(!AppUpdatePolicy.shouldInstall(id:"chrome",approved:"chrome",enabled:true,installed:"142.0.1.1",target:"140.0.2.1",running:false), "newer installed app is never replaced by older stable")
-for app in ApprovedApp.catalog {
-    let arguments = AppUpdatePolicy.installArguments(app)
-    check(arguments.first == app.label && arguments.contains("DEBUG=0"), "approved provider label is fixed")
-    check(arguments.contains("BLOCKING_PROCESS_ACTION=silent_fail") && arguments.contains("REOPEN=no"), "provider never forces app closure or reopening")
-    check(arguments.contains("IGNORE_APP_STORE_APPS=no"), "provider retains App Store exclusion")
-}
 check((try? AppUpdatePolicy.latest(appID:"chrome",data:Data("{\"releases\":[{\"version\":\"142.0.7444.10\"}]}".utf8))) == "142.0.7444.10", "Chrome serving-release feed parses")
 check((try? AppUpdatePolicy.latest(appID:"firefox",data:Data("{\"LATEST_FIREFOX_VERSION\":\"145.0.1\",\"FIREFOX_ESR\":\"128.0esr\"}".utf8))) == "145.0.1", "Firefox uses release feed, not ESR")
 check((try? AppUpdatePolicy.latest(appID:"vscode",data:Data("[\"1.105.2\",\"1.105.1\"]".utf8))) == "1.105.2", "VS Code stable feed parses")
@@ -387,9 +381,15 @@ check((try? AppUpdatePolicy.latest(appID:"other",data:Data("{}".utf8))) == nil, 
 let notices = try JSONEncoder().encode(AppUpdateNotice.examples).base64EncodedString()
 check(AppUpdateNotice.decodePayload(notices)?.count == 3 && AppUpdateNotice.decodePayload("invalid") == nil, "grouped toast payload validates")
 check(AppUpdateNotice.decodePayload(String(repeating:"A",count:9000)) == nil, "oversized toast payload rejected")
-let unknownNotice = AppUpdateNotice(id:"unknown",name:"Unknown",installed:"1.0",target:"2.0",deadline:"")
-let unknownPayload = try JSONEncoder().encode([unknownNotice]).base64EncodedString()
-check(AppUpdateNotice.decodePayload(unknownPayload) == nil, "toast cannot carry unapproved catalog identities")
+let catalogNotice = AppUpdateNotice(id:"slack",name:"Slack",installed:"4.41.97",target:"latest",deadline:"")
+let catalogPayload = try JSONEncoder().encode([catalogNotice]).base64EncodedString()
+check(AppUpdateNotice.decodePayload(catalogPayload)?.first?.id == "slack", "toast shows any well-formed catalog app, including a not-yet-known version")
+for bad in [AppUpdateNotice(id:"../evil",name:"Evil",installed:"1.0",target:"2.0",deadline:""),
+            AppUpdateNotice(id:"slack",name:"Line\nbreak",installed:"1.0",target:"2.0",deadline:""),
+            AppUpdateNotice(id:"slack",name:"Slack",installed:"1.0;rm",target:"2.0",deadline:"")] {
+    let badPayload = try JSONEncoder().encode([bad]).base64EncodedString()
+    check(AppUpdateNotice.decodePayload(badPayload) == nil, "toast rejects malformed identity, name or version: " + bad.id)
+}
 check(popupResultMessage(state:"appUpdates",exitCode:0) == "User chose Update Closed Apps", "app preview reports the actual update button")
 check(popupResultMessage(state:"appUpdates",exitCode:1) == "User chose Later", "app Later stays distinct from an update request")
 check(!AppUpdatePolicy.toastDue(appFirst.addingTimeInterval(3600),now:appFirst), "app toast cannot immediately repeat")
@@ -398,7 +398,9 @@ let appPolicy = CLIConfig.parse(yaml:"apps:\n  enabled: true\n  approved: \"chro
 check(appPolicy.apps.enabled && appPolicy.apps.approved == "chrome,firefox" && appPolicy.apps.graceDays == 9, "app policy reads YAML")
 check(appPolicy.apps.deadlineOverride(for:"chrome") == "2026-11-20T18:00:00Z" && appPolicy.apps.deadlineOverride(for:"firefox") == "2026-12-01T18:00:00Z", "per-app override precedes all-app override")
 check(!CLIConfig().apps.enabled && !CLIConfig().apps.autoUpdateClosed && CLIConfig().apps.approved.isEmpty, "existing deployments opt in to app updates")
-check(!trustedAppProvider("/bin/zsh") && !trustedAppProvider("relative/Installomator.sh"), "arbitrary provider executables are rejected")
+check(!rootOwnedChain("relative/app-catalog.json") && !rootOwnedChain(root.path), "catalog trust requires an absolute, root-owned path")
+check(appPolicy.apps.deadlineOverride(for:"slack") == "2026-12-01T18:00:00Z", "catalog apps without a per-app field use the all-app deadline, not VS Code's")
+check(CLIConfig().apps.discoverSparkle && !CLIConfig().apps.autoPatchDiscovered, "discovered apps are reported but not patched by default")
 var appState = ManagedAppsState()
 appState.apps["chrome"] = ManagedAppRecord(installed:"140.0.1.1",target:"140.0.2.1",firstSeen:appFirst,deadline:appDeadline)
 let appStateRoundTrip = try JSONDecoder().decode(ManagedAppsState.self,from:JSONEncoder().encode(appState))
@@ -1011,4 +1013,5 @@ runSelfUpdatePolicyChecks { ok, name in check(ok, name) }
 runShellSafetyChecks { ok, name in check(ok, name) }
 runPlatformParsingChecks { ok, name in check(ok, name) }
 runReviewFollowUpChecks { ok, name in check(ok, name) }
+runAppPatchingChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures"), scratch: root) { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

@@ -1,0 +1,1149 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.0",
+  "entries": [
+    {
+      "id": "google-chrome",
+      "name": "Google Chrome",
+      "bundleID": "com.google.Chrome",
+      "installPath": "/Applications/Google Chrome.app",
+      "teamID": "EQHXZ8M8AV",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "url": "https://dl.google.com/chrome/mac/universal/stable/gcem/GoogleChrome.pkg",
+        "versionFeed": "https://versionhistory.googleapis.com/v1/chrome/platforms/mac/channels/stable/versions/all/releases?filter=fraction%3E0.01,endtime=none&order_by=version%20desc",
+        "versionFeedFormat": "chromeVersionHistory"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Google Chrome"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "firefox",
+      "name": "Firefox",
+      "bundleID": "org.mozilla.firefox",
+      "installPath": "/Applications/Firefox.app",
+      "teamID": "43AQ936H96",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://download.mozilla.org/?product=firefox-pkg-latest-ssl&os=osx&lang=en-US",
+        "versionFeed": "https://product-details.mozilla.org/1.0/firefox_versions.json",
+        "versionFeedFormat": "mozillaProductDetails"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "firefox"
+      ],
+      "minimumOS": "10.15",
+      "notes": "Release channel only; ESR and custom channels are skipped."
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "bundleID": "com.microsoft.VSCode",
+      "installPath": "/Applications/Visual Studio Code.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://update.code.visualstudio.com/latest/darwin-universal/stable",
+        "versionFeed": "https://update.code.visualstudio.com/api/releases/stable",
+        "versionFeedFormat": "vscodeReleases"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "Code"
+      ],
+      "minimumOS": "11.0"
+    },
+    {
+      "id": "microsoft-edge",
+      "name": "Microsoft Edge",
+      "bundleID": "com.microsoft.edgemac",
+      "installPath": "/Applications/Microsoft Edge.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=2093504"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft Edge"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "microsoft-word",
+      "name": "Microsoft Word",
+      "bundleID": "com.microsoft.Word",
+      "installPath": "/Applications/Microsoft Word.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=525134"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft Word"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "microsoft-excel",
+      "name": "Microsoft Excel",
+      "bundleID": "com.microsoft.Excel",
+      "installPath": "/Applications/Microsoft Excel.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=525135"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft Excel"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "microsoft-powerpoint",
+      "name": "Microsoft PowerPoint",
+      "bundleID": "com.microsoft.Powerpoint",
+      "installPath": "/Applications/Microsoft PowerPoint.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=525136"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft PowerPoint"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "microsoft-outlook",
+      "name": "Microsoft Outlook",
+      "bundleID": "com.microsoft.Outlook",
+      "installPath": "/Applications/Microsoft Outlook.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=525137"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft Outlook"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "microsoft-onenote",
+      "name": "Microsoft OneNote",
+      "bundleID": "com.microsoft.onenote.mac",
+      "installPath": "/Applications/Microsoft OneNote.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=820886"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft OneNote"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "microsoft-teams",
+      "name": "Microsoft Teams",
+      "bundleID": "com.microsoft.teams2",
+      "installPath": "/Applications/Microsoft Teams.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=2249065"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "MSTeams"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "microsoft-onedrive",
+      "name": "OneDrive",
+      "bundleID": "com.microsoft.OneDrive",
+      "installPath": "/Applications/OneDrive.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://go.microsoft.com/fwlink/?linkid=823060"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "OneDrive"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "microsoft-defender",
+      "name": "Microsoft Defender",
+      "bundleID": "com.microsoft.wdav",
+      "installPath": "/Applications/Microsoft Defender.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Microsoft Defender"
+      ],
+      "minimumOS": "13.0",
+      "notes": "Usually deployed by MDM; Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "company-portal",
+      "name": "Company Portal",
+      "bundleID": "com.microsoft.CompanyPortalMac",
+      "installPath": "/Applications/Company Portal.app",
+      "teamID": "UBF8T346G9",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Company Portal"
+      ],
+      "minimumOS": "13.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "bundleID": "us.zoom.xos",
+      "installPath": "/Applications/zoom.us.app",
+      "teamID": "BJ4HAAB9B3",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "url": "https://zoom.us/client/latest/ZoomInstallerIT.pkg"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "zoom.us"
+      ],
+      "minimumOS": "11.0",
+      "notes": "The package must declare the app version; otherwise PUSH refuses rather than risk a downgrade."
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "bundleID": "com.tinyspeck.slackmacgap",
+      "installPath": "/Applications/Slack.app",
+      "teamID": "BQR82RBBHL",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://slack.com/ssb/download-osx-universal"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Slack"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "1password",
+      "name": "1Password",
+      "bundleID": "com.1password.1password",
+      "installPath": "/Applications/1Password.app",
+      "teamID": "2BUA8C4S2C",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "url": "https://downloads.1password.com/mac/1Password.zip"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "1Password"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "docker-desktop",
+      "name": "Docker Desktop",
+      "bundleID": "com.docker.docker",
+      "installPath": "/Applications/Docker.app",
+      "teamID": "9BNSXJN65R",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "urlArm64": "https://desktop.docker.com/mac/main/arm64/Docker.dmg",
+        "urlIntel": "https://desktop.docker.com/mac/main/amd64/Docker.dmg"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Docker Desktop",
+        "Docker"
+      ],
+      "minimumOS": "13.0"
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "bundleID": "notion.id",
+      "installPath": "/Applications/Notion.app",
+      "teamID": "LBQJ96FQ8D",
+      "verified": false,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://www.notion.so/desktop/mac-universal/download"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Notion"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true."
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "bundleID": "com.figma.Desktop",
+      "installPath": "/Applications/Figma.app",
+      "teamID": "T8RA8NE3B7",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "urlArm64": "https://desktop.figma.com/mac-arm/Figma.zip",
+        "urlIntel": "https://desktop.figma.com/mac/Figma.zip"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "Figma"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "bundleID": "com.spotify.client",
+      "installPath": "/Applications/Spotify.app",
+      "teamID": "2FNC3A47ZF",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "urlArm64": "https://download.scdn.co/SpotifyARM64.dmg",
+        "urlIntel": "https://download.scdn.co/Spotify.dmg"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Spotify"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "brave-browser",
+      "name": "Brave Browser",
+      "bundleID": "com.brave.Browser",
+      "installPath": "/Applications/Brave Browser.app",
+      "teamID": "KL8N8XSYF4",
+      "verified": true,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Brave Browser"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "opera",
+      "name": "Opera",
+      "bundleID": "com.operasoftware.Opera",
+      "installPath": "/Applications/Opera.app",
+      "teamID": "A2P9LX4JPN",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Opera"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "vivaldi",
+      "name": "Vivaldi",
+      "bundleID": "com.vivaldi.Vivaldi",
+      "installPath": "/Applications/Vivaldi.app",
+      "teamID": "4XF3XNRN6Y",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Vivaldi"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "arc",
+      "name": "Arc",
+      "bundleID": "company.thebrowser.Browser",
+      "installPath": "/Applications/Arc.app",
+      "teamID": "S6N382Y83G",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Arc"
+      ],
+      "minimumOS": "13.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "thunderbird",
+      "name": "Thunderbird",
+      "bundleID": "org.mozilla.thunderbird",
+      "installPath": "/Applications/Thunderbird.app",
+      "teamID": "43AQ936H96",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://download.mozilla.org/?product=thunderbird-latest-SSL&os=osx&lang=en-US"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "thunderbird"
+      ],
+      "minimumOS": "10.15"
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "bundleID": "com.getdropbox.dropbox",
+      "installPath": "/Applications/Dropbox.app",
+      "teamID": "G7HH3F8CAK",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://www.dropbox.com/download?plat=mac&full=1"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Dropbox"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "bundleID": "com.google.drivefs",
+      "installPath": "/Applications/Google Drive.app",
+      "teamID": "EQHXZ8M8AV",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "url": "https://dl.google.com/drive-file-stream/GoogleDrive.dmg"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Google Drive"
+      ],
+      "minimumOS": "12.0",
+      "notes": "The disk image carries an installer package."
+    },
+    {
+      "id": "box-drive",
+      "name": "Box Drive",
+      "bundleID": "com.box.desktop",
+      "installPath": "/Applications/Box.app",
+      "teamID": "M683GB7CPW",
+      "verified": false,
+      "source": {
+        "type": "direct",
+        "url": "https://e3.boxcdn.net/box-installers/desktop/releases/mac/Box.pkg"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "Box"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true."
+    },
+    {
+      "id": "adobe-acrobat-reader",
+      "name": "Adobe Acrobat Reader",
+      "bundleID": "com.adobe.Reader",
+      "installPath": "/Applications/Adobe Acrobat Reader.app",
+      "teamID": "JQ525L2MZD",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "pkg",
+      "blockingProcesses": [
+        "AdobeReader",
+        "Acrobat Reader"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "webex",
+      "name": "Webex",
+      "bundleID": "Cisco-Systems.Spark",
+      "installPath": "/Applications/Webex.app",
+      "teamID": "DE8Y96K9QP",
+      "verified": true,
+      "source": {
+        "type": "direct",
+        "urlArm64": "https://binaries.webex.com/WebexDesktop-MACOS-Apple-Silicon-Gold/Webex.dmg",
+        "urlIntel": "https://binaries.webex.com/WebexTeamsDesktop-MACOS-Gold/Webex.dmg"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Webex"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "vlc",
+      "name": "VLC",
+      "bundleID": "org.videolan.vlc",
+      "installPath": "/Applications/VLC.app",
+      "teamID": "75GAHG3SZQ",
+      "verified": true,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "VLC"
+      ],
+      "minimumOS": "10.13",
+      "notes": "Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "iterm2",
+      "name": "iTerm2",
+      "bundleID": "com.googlecode.iterm2",
+      "installPath": "/Applications/iTerm.app",
+      "teamID": "H7V7XYVQ7D",
+      "verified": true,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "iTerm2"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "bundleID": "com.postmanlabs.mac",
+      "installPath": "/Applications/Postman.app",
+      "teamID": "H7H8Q7M5CK",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "urlArm64": "https://dl.pstmn.io/download/latest/osx_arm64",
+        "urlIntel": "https://dl.pstmn.io/download/latest/osx_64"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "Postman"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "github-desktop",
+      "name": "GitHub Desktop",
+      "bundleID": "com.github.GitHubClient",
+      "installPath": "/Applications/GitHub Desktop.app",
+      "teamID": "VEKTX9H2N7",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "urlArm64": "https://central.github.com/deployments/desktop/desktop/latest/darwin-arm64",
+        "urlIntel": "https://central.github.com/deployments/desktop/desktop/latest/darwin"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "GitHub Desktop"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "sublime-text",
+      "name": "Sublime Text",
+      "bundleID": "com.sublimetext.4",
+      "installPath": "/Applications/Sublime Text.app",
+      "teamID": "Z6D26JE4Y4",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "Sublime Text"
+      ],
+      "minimumOS": "10.13",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "intellij-idea",
+      "name": "IntelliJ IDEA",
+      "bundleID": "com.jetbrains.intellij",
+      "installPath": "/Applications/IntelliJ IDEA.app",
+      "teamID": "2ZEFAR8TH3",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "idea"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "pycharm",
+      "name": "PyCharm",
+      "bundleID": "com.jetbrains.pycharm",
+      "installPath": "/Applications/PyCharm.app",
+      "teamID": "2ZEFAR8TH3",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "pycharm"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "android-studio",
+      "name": "Android Studio",
+      "bundleID": "com.google.android.studio",
+      "installPath": "/Applications/Android Studio.app",
+      "teamID": "EQHXZ8M8AV",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "studio"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "signal",
+      "name": "Signal",
+      "bundleID": "org.whispersystems.signal-desktop",
+      "installPath": "/Applications/Signal.app",
+      "teamID": "U68MSDN6DR",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Signal"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "bundleID": "com.hnc.Discord",
+      "installPath": "/Applications/Discord.app",
+      "teamID": "53Q6R32WPB",
+      "verified": true,
+      "source": {
+        "type": "latestRedirect",
+        "url": "https://discord.com/api/download?platform=osx"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Discord"
+      ],
+      "minimumOS": "12.0"
+    },
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp",
+      "bundleID": "net.whatsapp.WhatsApp",
+      "installPath": "/Applications/WhatsApp.app",
+      "teamID": "57T9237FN3",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "WhatsApp"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "bundleID": "ru.keepcoder.Telegram",
+      "installPath": "/Applications/Telegram.app",
+      "teamID": "6N38VWS5BX",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Telegram"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "citrix-workspace",
+      "name": "Citrix Workspace",
+      "bundleID": "com.citrix.receiver.nomas",
+      "installPath": "/Applications/Citrix Workspace.app",
+      "teamID": "S272Y5R93J",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Citrix Workspace"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "teamviewer",
+      "name": "TeamViewer",
+      "bundleID": "com.teamviewer.TeamViewer",
+      "installPath": "/Applications/TeamViewer.app",
+      "teamID": "H7UGFBUGV6",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "TeamViewer"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "anydesk",
+      "name": "AnyDesk",
+      "bundleID": "com.philandro.anydesk",
+      "installPath": "/Applications/AnyDesk.app",
+      "teamID": "JHP6UK9A3X",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "AnyDesk"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "bitwarden",
+      "name": "Bitwarden",
+      "bundleID": "com.bitwarden.desktop",
+      "installPath": "/Applications/Bitwarden.app",
+      "teamID": "LTZ2PFU5D6",
+      "verified": true,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Bitwarden"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "lastpass",
+      "name": "LastPass",
+      "bundleID": "com.lastpass.LastPass",
+      "installPath": "/Applications/LastPass.app",
+      "teamID": "N24REP3BMN",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "LastPass"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "keeper",
+      "name": "Keeper Password Manager",
+      "bundleID": "com.keepersecurity.passwordmanager",
+      "installPath": "/Applications/Keeper Password Manager.app",
+      "teamID": "234QNB7GCA",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Keeper Password Manager"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "rectangle",
+      "name": "Rectangle",
+      "bundleID": "com.knollsoft.Rectangle",
+      "installPath": "/Applications/Rectangle.app",
+      "teamID": "XSYZ3E4B7D",
+      "verified": false,
+      "source": {
+        "type": "githubRelease",
+        "repo": "rxhanson/Rectangle",
+        "assetPattern": "Rectangle*.dmg"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Rectangle"
+      ],
+      "minimumOS": "10.15",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true."
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "bundleID": "md.obsidian",
+      "installPath": "/Applications/Obsidian.app",
+      "teamID": "6JSW4SJWN9",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Obsidian"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "bundleID": "com.openai.chat",
+      "installPath": "/Applications/ChatGPT.app",
+      "teamID": "2DC432GLL2",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "ChatGPT"
+      ],
+      "minimumOS": "14.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "grammarly",
+      "name": "Grammarly Desktop",
+      "bundleID": "com.grammarly.ProjectLlama",
+      "installPath": "/Applications/Grammarly Desktop.app",
+      "teamID": "W8F64X92K3",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Grammarly Desktop"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "loom",
+      "name": "Loom",
+      "bundleID": "com.loom.desktop",
+      "installPath": "/Applications/Loom.app",
+      "teamID": "QGD2ZPXZZG",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Loom"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "miro",
+      "name": "Miro",
+      "bundleID": "com.electron.realtimeboard",
+      "installPath": "/Applications/Miro.app",
+      "teamID": "M3GM7MFY7U",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Miro"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "bundleID": "org.libreoffice.script",
+      "installPath": "/Applications/LibreOffice.app",
+      "teamID": "7P5S3ZLCN7",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "soffice"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "wireshark",
+      "name": "Wireshark",
+      "bundleID": "org.wireshark.Wireshark",
+      "installPath": "/Applications/Wireshark.app",
+      "teamID": "7Z6EMTD2C6",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Wireshark"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "tunnelblick",
+      "name": "Tunnelblick",
+      "bundleID": "net.tunnelblick.tunnelblick",
+      "installPath": "/Applications/Tunnelblick.app",
+      "teamID": "Z2SG5H3HC8",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Tunnelblick"
+      ],
+      "minimumOS": "10.13",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "sourcetree",
+      "name": "Sourcetree",
+      "bundleID": "com.torusknot.SourceTreeNotMAS",
+      "installPath": "/Applications/Sourcetree.app",
+      "teamID": "UPXU4CQZ5P",
+      "verified": false,
+      "source": {
+        "type": "sparkle"
+      },
+      "packageType": "zip",
+      "blockingProcesses": [
+        "Sourcetree"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Uses the installed app's own HTTPS Sparkle feed (SUFeedURL)."
+    },
+    {
+      "id": "dbeaver",
+      "name": "DBeaver",
+      "bundleID": "org.jkiss.dbeaver.core.product",
+      "installPath": "/Applications/DBeaver.app",
+      "teamID": "42B6MDKMW8",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "dbeaver"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "evernote",
+      "name": "Evernote",
+      "bundleID": "com.evernote.Evernote",
+      "installPath": "/Applications/Evernote.app",
+      "teamID": "Q79WDW8YH9",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Evernote"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "audacity",
+      "name": "Audacity",
+      "bundleID": "org.audacityteam.audacity",
+      "installPath": "/Applications/Audacity.app",
+      "teamID": "AWEYX923UX",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Audacity"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "inkscape",
+      "name": "Inkscape",
+      "bundleID": "org.inkscape.Inkscape",
+      "installPath": "/Applications/Inkscape.app",
+      "teamID": "SW3D6BB6A6",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "inkscape"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "blender",
+      "name": "Blender",
+      "bundleID": "org.blenderfoundation.blender",
+      "installPath": "/Applications/Blender.app",
+      "teamID": "68UA947AUU",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Blender"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "bundleID": "com.todesktop.230313mzl4w4u92",
+      "installPath": "/Applications/Cursor.app",
+      "teamID": "VDXQ22DGB9",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "Cursor"
+      ],
+      "minimumOS": "11.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "ringcentral",
+      "name": "RingCentral",
+      "bundleID": "com.ringcentral.glip",
+      "installPath": "/Applications/RingCentral.app",
+      "teamID": "M932RC5J66",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "RingCentral"
+      ],
+      "minimumOS": "12.0",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    },
+    {
+      "id": "the-unarchiver",
+      "name": "The Unarchiver",
+      "bundleID": "com.macpaw.site.theunarchiver",
+      "installPath": "/Applications/The Unarchiver.app",
+      "teamID": "S8EX82NJP6",
+      "verified": false,
+      "source": {
+        "type": "unknown"
+      },
+      "packageType": "dmg",
+      "blockingProcesses": [
+        "The Unarchiver"
+      ],
+      "minimumOS": "10.13",
+      "notes": "Team ID not yet confirmed against a signed copy; run push-cli apps catalog teams on a Mac that has it, then set verified: true. Download source not yet confirmed; report only until an administrator adds one."
+    }
+  ]
+}
