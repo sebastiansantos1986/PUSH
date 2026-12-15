@@ -1,0 +1,263 @@
+# Developer: Sebastian Santos
+# Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+#
+# Builds PUSH, signs it with Developer ID (Application + Installer), notarizes and
+# staples the packages, verifies them and uploads them as a short-lived artifact.
+# Read docs/SIGNED-RELEASES.md before the first run.
+#
+# Cost guard: this workflow never runs on branch pushes or pull requests. It runs only
+# when started by hand (workflow_dispatch) or when a tag v* is pushed, and the macOS
+# job waits for an approval on the protected `release` environment before it starts.
+# Only GitHub's own actions are used, each pinned to a full commit SHA.
+name: Signed release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_admin:
+        description: Also build, sign and notarize PUSH Admin (adds about 5 macOS minutes)
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+concurrency:
+  group: signed-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight (Linux, cheap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      admin_version: ${{ steps.version.outputs.admin_version }}
+      artifact: ${{ steps.version.outputs.artifact }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check version, tag and Team ID variable
+        id: version
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^let cliVersion = "\([0-9.]*\)"/\1/p' push-cli/main.swift)"
+          admin_version="$(python3 -I -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleShortVersionString"])' PUSH-Admin/Packaging/Info.plist)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Could not read cliVersion from push-cli/main.swift"; exit 1; }
+          [[ "$admin_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Could not read the Admin version"; exit 1; }
+          [[ "$TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::Repository variable APPLE_TEAM_ID is missing or not a 10-character Team ID"; exit 1; }
+          if [[ "$REF_TYPE" == tag ]]; then
+            # push-cli self-update requires the package version to equal the release tag.
+            [[ "$REF_NAME" == "v$version" ]] || { echo "::error::Tag $REF_NAME does not match cliVersion $version (expected v$version)"; exit 1; }
+          fi
+          {
+            echo "version=$version"
+            echo "admin_version=$admin_version"
+            echo "artifact=PUSH-signed-$version-run$RUN_ID"
+          } >> "$GITHUB_OUTPUT"
+          echo "Client $version, Admin $admin_version, Team ID $TEAM_ID, ref $REF_TYPE $REF_NAME"
+
+      - name: Attribution check
+        run: bash verify-push-attribution.sh .
+
+  build:
+    name: Build, sign, notarize (macOS)
+    needs: preflight
+    runs-on: macos-15
+    # Hard cap on billed macOS minutes for one run (45 min x $0.062 = about $2.79 worst case).
+    timeout-minutes: 45
+    # Protected environment: holds the signing secrets and requires Sebastian's approval.
+    environment: release
+    permissions:
+      contents: read
+    env:
+      TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      ADMIN_VERSION: ${{ needs.preflight.outputs.admin_version }}
+      BUILD_ADMIN: ${{ github.event_name != 'workflow_dispatch' || inputs.build_admin }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain and work folders
+        run: |
+          {
+            echo "OUT=$RUNNER_TEMP/push-out"
+            echo "RELEASE_DIR=$RUNNER_TEMP/push-release"
+          } >> "$GITHUB_ENV"
+          sw_vers
+          xcodebuild -version
+          xcrun --show-sdk-version
+
+      - name: Safe tests
+        run: |
+          set -euo pipefail
+          bash Tests/run-safe-tests.sh
+          bash PUSH-Admin/Tests/run-safe-tests.sh
+          bash verify-push-attribution.sh .
+
+      - name: Import signing identities into a temporary keychain
+        env:
+          APP_P12_BASE64: ${{ secrets.DEVELOPER_ID_APPLICATION_P12_BASE64 }}
+          INSTALLER_P12_BASE64: ${{ secrets.DEVELOPER_ID_INSTALLER_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for name in APP_P12_BASE64 INSTALLER_P12_BASE64 P12_PASSWORD; do
+            [[ -n "${!name}" ]] || { echo "::error::A signing secret is missing in the release environment ($name)"; exit 1; }
+          done
+          secrets_dir="$RUNNER_TEMP/push-signing"
+          keychain="$RUNNER_TEMP/push-signing.keychain-db"
+          mkdir -p "$secrets_dir"
+          # Random, single-use keychain password; masked and never stored.
+          keychain_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$keychain_password"
+          security list-keychains -d user | tr -d '" ' > "$secrets_dir/original-keychains"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$APP_P12_BASE64" | base64 --decode > "$secrets_dir/application.p12"
+          printf '%s' "$INSTALLER_P12_BASE64" | base64 --decode > "$secrets_dir/installer.p12"
+          for p12 in application installer; do
+            security import "$secrets_dir/$p12.p12" -k "$keychain" -f pkcs12 -P "$P12_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild -T /usr/bin/productbuild >/dev/null
+          done
+          rm -f "$secrets_dir/application.p12" "$secrets_dir/installer.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          # Put the temporary keychain first, keep the existing ones (System holds Apple's intermediates).
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(cat "$secrets_dir/original-keychains")
+          app_identity="$(security find-identity -v -p codesigning "$keychain" \
+            | awk -v team="($TEAM_ID)\"" '/"Developer ID Application: / && index($0, team) { print $2; exit }')"
+          installer_identity="$(security find-identity -v "$keychain" \
+            | sed -n "s/.*\"\(Developer ID Installer: .*($TEAM_ID)\)\".*/\1/p" | head -n 1)"
+          [[ -n "$app_identity" ]] || { echo "::error::No valid Developer ID Application identity for Team ID $TEAM_ID in the imported .p12"; exit 1; }
+          [[ -n "$installer_identity" ]] || { echo "::error::No valid Developer ID Installer identity for Team ID $TEAM_ID in the imported .p12"; exit 1; }
+          echo "Developer ID Application: $app_identity"
+          echo "Developer ID Installer:   $installer_identity"
+          {
+            echo "PUSH_SIGNING_KEYCHAIN=$keychain"
+            echo "PUSH_CODESIGN_IDENTITY=$app_identity"
+            echo "PUSH_INSTALLER_IDENTITY=$installer_identity"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release, sign inside-out, package, notarize, staple
+        env:
+          NOTARY_API_KEY_P8_BASE64: ${{ secrets.NOTARY_API_KEY_P8_BASE64 }}
+          PUSH_NOTARY_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          PUSH_NOTARY_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$NOTARY_API_KEY_P8_BASE64" && -n "$PUSH_NOTARY_KEY_ID" && -n "$PUSH_NOTARY_ISSUER_ID" ]] \
+            || { echo "::error::A notarization secret is missing in the release environment"; exit 1; }
+          key_dir="$RUNNER_TEMP/push-signing/notary"
+          mkdir -p "$key_dir"
+          export PUSH_NOTARY_KEY_PATH="$key_dir/AuthKey.p8"
+          trap 'rm -f "$PUSH_NOTARY_KEY_PATH"' EXIT
+          printf '%s' "$NOTARY_API_KEY_P8_BASE64" | base64 --decode > "$PUSH_NOTARY_KEY_PATH"
+          # Keep the key material out of the environment of xcodebuild and the packaging scripts.
+          unset NOTARY_API_KEY_P8_BASE64
+          umask 022
+          # Reuses the repository build: xcodebuild Release (universal), then the packaging
+          # scripts sign push-cli and each app with Developer ID Application (hardened runtime,
+          # secure timestamp, no entitlements), build the packages, sign them with Developer
+          # ID Installer, and notarize + staple the client before Admin embeds it.
+          PUSH_NOTARIZE=1 PUSH_NOTARY_TIMEOUT=15m PUSH_BUILD_ADMIN="$([[ "$BUILD_ADMIN" == true ]] && echo 1 || echo 0)" \
+            bash Packaging/build-test-release.sh "$OUT"
+
+      - name: Verify signatures, notarization and payload
+        run: |
+          set -euo pipefail
+          packages=("$OUT/PUSH-Client-$VERSION.pkg")
+          if [[ "$BUILD_ADMIN" == true ]]; then packages+=("$OUT/Admin/PUSH-Admin-$ADMIN_VERSION.pkg"); fi
+          bash Packaging/verify-signed-release.sh "$TEAM_ID" "${packages[@]}"
+          if [[ "$BUILD_ADMIN" == true ]]; then
+            embedded="$OUT/Admin/PUSH Admin.app/Contents/Resources/PUSH-Client-$VERSION.pkg"
+            cmp "$OUT/PUSH-Client-$VERSION.pkg" "$embedded" || { echo "::error::Admin embeds a different client package"; exit 1; }
+            echo "Admin embeds the exact notarized client."
+          fi
+
+      - name: Assemble release files and SHA-256 manifest
+        run: |
+          set -euo pipefail
+          mkdir -p "$RELEASE_DIR"
+          client="PUSH-Client-$VERSION.pkg"
+          cp "$OUT/$client" "$RELEASE_DIR/$client"
+          # Exactly one line, "<sha256>  PUSH-Client-<version>.pkg", as push-cli self-update expects.
+          (cd "$RELEASE_DIR" && shasum -a 256 "$client" > SHA256SUMS.txt)
+          if [[ "$BUILD_ADMIN" == true ]]; then
+            admin="PUSH-Admin-$ADMIN_VERSION.pkg"
+            cp "$OUT/Admin/$admin" "$RELEASE_DIR/$admin"
+            (cd "$RELEASE_DIR" && shasum -a 256 "$admin" > SHA256SUMS-PUSH-Admin.txt)
+          fi
+          (cd "$RELEASE_DIR" && shasum -a 256 -c SHA256SUMS.txt && { [[ ! -f SHA256SUMS-PUSH-Admin.txt ]] || shasum -a 256 -c SHA256SUMS-PUSH-Admin.txt; })
+          [[ "$(wc -l < "$RELEASE_DIR/SHA256SUMS.txt" | tr -d ' ')" == 1 ]]
+          ls -l "$RELEASE_DIR"
+          cat "$RELEASE_DIR"/SHA256SUMS*.txt
+
+      - name: Upload signed packages (7-day retention)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.preflight.outputs.artifact }}
+          path: ${{ env.RELEASE_DIR }}
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Remove temporary keychain and key files
+        if: always()
+        run: |
+          secrets_dir="$RUNNER_TEMP/push-signing"
+          keychain="$RUNNER_TEMP/push-signing.keychain-db"
+          if [[ -f "$secrets_dir/original-keychains" ]]; then
+            # shellcheck disable=SC2046
+            security list-keychains -d user -s $(cat "$secrets_dir/original-keychains") || true
+          fi
+          security delete-keychain "$keychain" 2>/dev/null || true
+          rm -rf "$secrets_dir" "$keychain"
+          echo "Temporary keychain and key files removed."
+
+  draft-release:
+    name: Draft GitHub release (tags only, not published)
+    needs: [preflight, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      ARTIFACT: ${{ needs.preflight.outputs.artifact }}
+      RUN_ID: ${{ github.run_id }}
+    steps:
+      - name: Create draft release with the verified packages
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release"
+          gh run download "$RUN_ID" --name "$ARTIFACT" --dir "$dir"
+          cd "$dir"
+          sha256sum -c SHA256SUMS.txt
+          if [[ -f SHA256SUMS-PUSH-Admin.txt ]]; then sha256sum -c SHA256SUMS-PUSH-Admin.txt; fi
+          gh release create "$TAG" --draft --verify-tag --title "PUSH $TAG" \
+            --notes "Developer ID signed and notarized by CI run $RUN_ID. Review, then publish by hand." ./*
+          echo "Draft release $TAG created. It is not published."

@@ -67,7 +67,7 @@ The look is driven by the existing keys: `ui.popupBackgroundStyle` (`frosted` gi
 - Expand the final package and verify installed CLI/UI versions, code signatures and the embedded client bytes.
 - Review generated manifests, payload paths, scripts, images and activation settings.
 - Keep API secrets and runtime records outside packages and Git.
-- Complete Developer ID signing/notarization and applicable MDM approvals for your deployment.
+- Complete Developer ID signing/notarization and applicable MDM approvals for your deployment. The manual GitHub Actions workflow and `build-test-release.sh` signing mode are described in [SIGNED-RELEASES.md](SIGNED-RELEASES.md).
 - Test the actual authorization, download, preparation and reboot journey on a compatible managed pilot. Automated tests and a successful Jamf publish do not prove OS upgrade completion.
 
 Legacy deployment wrappers remain for historical compatibility. The build helper above and Admin’s reviewed workflow are the current paths. Do not substitute a stale client package from an older checkout or release.
