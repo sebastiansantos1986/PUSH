@@ -338,7 +338,7 @@ struct AppUpdatesCommand {
                 let new = try AppPatchEngine.update(entry:entry, installed:installed, installedTeam:installedTeam, release:resolved,
                                                     limits:AppPatchLimits.make(config:live.apps, entry:entry), osVersion:osVersion)
                 record.installed = AppPatchState.displayVersion(new)
-                record.lastSuccess = Date(); record.retryAfter = nil; record.lastError = nil
+                record.lastSuccess = Date(); record.retryAfter = nil; record.lastError = nil; record.firstSeen = nil; record.deadline = nil
                 record.comparedFingerprint = resolved.fingerprint ?? record.sourceFingerprint; record.comparedAt = Date()
                 if AppVersion(record.target) == nil || AppBundleVersion.isUpgrade(new, over:.init(short:record.target, build:nil)) { record.target = record.installed }
                 AppPatchState.mark(&record, .upToDate, "Updated and publisher verified")
