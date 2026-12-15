@@ -664,8 +664,10 @@ private struct PushButtonBody: View {
         let shape = RoundedRectangle(cornerRadius: PushMetrics.buttonRadius, style: .continuous)
         configuration.label
             .font(.system(size: 14, weight: .semibold))
-            .lineLimit(1)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .foregroundStyle(label)
+            .padding(.vertical, 6)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(minWidth: 88, minHeight: PushMetrics.buttonHeight)
