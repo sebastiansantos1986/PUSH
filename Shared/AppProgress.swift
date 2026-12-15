@@ -350,7 +350,10 @@ enum AppProgressWording {
         if current > 0 { parts.append("\(current) already up to date") }
         if open > 0 { parts.append("\(open) open — quit to update later") }
         if skipped > 0 { parts.append("\(skipped) not updated") }
-        if failed > 0 { parts.append("\(failed) failed — left as they were") }
+        if failed > 0 {
+            parts.append(rows.count == 1 ? "Not updated — left as it was. PUSH will try again later"
+                                         : "\(failed) failed — left as they were; PUSH will try again later")
+        }
         let line = parts.joined(separator: " · ")
         guard let note, !note.isEmpty else { return line }
         return line.isEmpty ? note : line + ". " + note

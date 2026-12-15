@@ -189,7 +189,11 @@ struct AppProgressCard: View {
         if stalled {
             IconTile(symbol: "exclamationmark.triangle.fill", tone: .amber, size: PushMetrics.toastIcon)
         } else if finished {
-            IconTile(symbol: "checkmark", tone: allDone ? .green : .blue, size: PushMetrics.toastIcon)
+            if rows.contains(where: { $0.state == .failed }) {
+                IconTile(symbol: "exclamationmark", tone: .amber, size: PushMetrics.toastIcon)
+            } else {
+                IconTile(symbol: "checkmark", tone: allDone ? .green : .blue, size: PushMetrics.toastIcon)
+            }
         } else {
             IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
         }

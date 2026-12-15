@@ -307,7 +307,27 @@ enum AppNetwork {
     /// A full download into `destination`, which must not exist yet.
     static func download(_ url: String, to destination: URL, maxBytes: Int64, timeout: TimeInterval,
                          progress: ((Int64, Int64) -> Void)? = nil) throws {
-        _ = try SecureTransfer(maxBytes: maxBytes, destination: destination, onProgress: progress).run(request(url), timeout: timeout)
+        // Large vendor packages (Microsoft's are about 1 GB) often meet a Wi-Fi blip.
+        // A dropped connection is retried twice, starting over each time; every other
+        // error (size cap, bad status, insecure redirect) fails at once.
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                _ = try SecureTransfer(maxBytes: maxBytes, destination: destination, onProgress: progress).run(request(url), timeout: timeout)
+                return
+            } catch let error as URLError where attempt < 3 && AppNetwork.isTransient(error) {
+                try? FileManager.default.removeItem(at: destination)
+                cliPrint("  · Connection dropped (" + error.localizedDescription + "); retrying download (\(attempt + 1) of 3)")
+                Thread.sleep(forTimeInterval: attempt == 1 ? 5 : 20)
+            }
+        }
+    }
+
+    /// Network errors worth one more try: the connection, not the server's answer.
+    static func isTransient(_ error: URLError) -> Bool {
+        [.networkConnectionLost, .timedOut, .notConnectedToInternet, .cannotConnectToHost,
+         .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff].contains(error.code)
     }
 
     /// A cheap "has the latest file changed?" signal for sources without a version
