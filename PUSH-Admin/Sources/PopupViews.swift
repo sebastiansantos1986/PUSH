@@ -9,11 +9,19 @@
 // ==============================================================================
 
 // PopupViews.swift — All PUSH popup states
+// Drawn with the shared design system (DesignSystem.swift). Exit codes,
+// timers, files and config keys are unchanged from the previous layout.
 
 import SwiftUI
 import Combine
 import AppKit
 import IOKit.ps
+
+extension UIContext {
+    /// Glass or solid panel, following ui.popupBackgroundStyle / ui.popupOpacityPercent.
+    var panelSurface: PanelSurface { PanelSurface(config: config, preview: isPreview) }
+    var panelWidth: CGFloat { CGFloat(config.ui.popupWidth) }
+}
 
 // MARK: ── Soft Nudge ──────────────────────────────────────────────────────────
 
@@ -24,17 +32,25 @@ struct SoftNudgeView: View {
     @State private var selectedReason     = ""
     @State private var schedulerError = ""
     private var cfg:    UIConfig { ctx.config }
-    private var accent: Color    { cfg.accentColor }
+    private var accent: Color    { cfg.pushPrimary }
 
     var body: some View {
         ZStack {
-            PopupCard(width: CGFloat(cfg.ui.popupWidth)) {
-                PopupHeader(config: cfg,
-                            subtitle: cfg.isMajor ? "Major OS Upgrade Required"
-                                                  : "Security Update Available")
-                PushDivider()
+            PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                      showTrafficLights: true, accessibilityName: PushBrand.appName(cfg)) {
+                PanelHeader(config: cfg,
+                            title: cfg.isMajor ? "Major OS Upgrade Required"
+                                               : "Security Update Available",
+                            symbol: dueSoon ? "clock.fill" : (cfg.isMajor ? "arrow.up.circle" : "arrow.down.circle"),
+                            tone: dueSoon ? .amber : .blue)
+                ChipRow {
+                    Chip(text: cfg.pushDurationChip, symbol: "clock")
+                    Chip(text: "1 restart", symbol: "arrow.clockwise")
+                    if dueSoon {
+                        Chip(text: daysRemaining == 0 ? "Due today" : "Due tomorrow", symbol: "calendar", tone: .amber)
+                    }
+                }
                 bodyContent
-                PushDivider()
                 actionBar
             }
             .disabled(showingDatePicker || showingReasonSheet)
@@ -88,6 +104,12 @@ struct SoftNudgeView: View {
         return max(0, diff.day ?? 0)
     }
 
+    /// Visual urgency only: amber "soon" tile when the deadline is today or tomorrow.
+    private var dueSoon: Bool {
+        guard let deadline = cfg.deadlineDate, deadline > Date() else { return false }
+        return daysRemaining <= 1
+    }
+
     // Smart message — uses config message if set, otherwise builds from days remaining
     private var nudgeMessage: String {
         let customMsg = cfg.isMajor ? cfg.ui.majorMessage : cfg.ui.minorMessage
@@ -106,22 +128,19 @@ struct SoftNudgeView: View {
         }
     }
 
-    private var bodyContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RichMessage(
-                text:     nudgeMessage,
-                fontSize: 13,
-                color:    Color(NSColor.secondaryLabelColor)
-            )
-            VersionRow(config: cfg)
-            StatusBar(config: cfg, deferralsLeft: ctx.deferralsLeft)
-            ITContactStrip(config: cfg)
-        }
-        .padding(20)
+    @ViewBuilder private var bodyContent: some View {
+        RichMessage(
+            text:     nudgeMessage,
+            fontSize: 13,
+            color:    PushPalette.secondaryText
+        )
+        VersionRow(config: cfg)
+        PostponeMeter(deadline: cfg.deadlineDate, left: ctx.deferralsLeft, total: cfg.update.maxDeferrals)
+        ITContactStrip(config: cfg)
     }
 
     private var actionBar: some View {
-        HStack(spacing: 10) {
+        ButtonBar {
             if ctx.deferralsLeft > 0 {
                 Button(cfg.ui.deferButtonLabel) {
                     if cfg.ui.requireDeferralReason {
@@ -131,25 +150,22 @@ struct SoftNudgeView: View {
                         ctx.exit(.defer_)
                     }
                 }
-                .buttonStyle(PushSecondaryButtonStyle())
+                .buttonStyle(SecondaryButtonStyle())
 
                 // Schedule button — user picks specific date/time, no deferral cost
                 Button("Schedule…") { ctx.noteAction("Open scheduler"); showingDatePicker = true }
-                    .buttonStyle(PushSecondaryButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
             } else {
-                Text("No deferrals remaining")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.red)
+                NoticeLine(text: "No deferrals remaining", symbol: "exclamationmark.circle.fill", tone: .red)
+                    .fixedSize()
             }
-            Spacer()
+        } trailing: {
             Button(cfg.isMajor
                    ? cfg.ui.installMajorButtonLabel
                    : cfg.ui.installMinorButtonLabel) { ctx.exit(.install) }
-                .buttonStyle(PushPrimaryButtonStyle(color: accent))
+                .buttonStyle(PrimaryButtonStyle(color: accent))
                 .keyboardShortcut(.return)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 }
 
@@ -158,128 +174,104 @@ struct SoftNudgeView: View {
 struct HardBlockView: View {
     @EnvironmentObject var ctx: UIContext
     private var cfg:        UIConfig { ctx.config }
-    private var accent:     Color    { cfg.accentColor }
+    private var accent:     Color    { cfg.pushPrimary }
     private var fullscreen: Bool     { cfg.ui.hardBlockFullscreen }
 
     var body: some View {
-        PopupCard(width: CGFloat(cfg.ui.popupWidth),
-                  showTrafficLights: !fullscreen) {  // no close button in fullscreen
-            PopupHeader(config: cfg,
-                        subtitle: ctx.forcedInstall
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: !fullscreen,  // no close button in fullscreen
+                  accessibilityName: PushBrand.appName(cfg)) {
+            PanelHeader(config: cfg,
+                        title: ctx.forcedInstall
                             ? "Automatic Installation in Progress"
                             : cfg.isMajor ? "Major OS Upgrade Required"
                                           : "Security Update Required",
-                        urgent: true)
-            PushDivider()
+                        symbol: ctx.forcedInstall ? "clock.badge.exclamationmark.fill" : "exclamationmark",
+                        tone: ctx.forcedInstall ? .amber : .red)
+            ChipRow {
+                Chip(text: "Deadline passed", symbol: "exclamationmark.circle.fill", tone: .red)
+                Chip(text: cfg.pushDurationChip, symbol: "clock")
+                Chip(text: "1 restart", symbol: "arrow.clockwise")
+            }
             bodyContent
-            PushDivider()
             actionBar
         }
     }
 
-    private var bodyContent: some View {
-        VStack(spacing: 14) {
-            if ctx.forcedInstall {
-                // ── Forced install message — config overrides smart default ─
-                let forcedMsg = cfg.ui.forcedInstallMessage.isEmpty
-                    ? "Your Mac is overdue for a required macOS \(cfg.isMajor ? "upgrade" : "update"). The installation is beginning automatically — no action is needed from you."
-                    : cfg.ui.forcedInstallMessage
+    @ViewBuilder private var bodyContent: some View {
+        if ctx.forcedInstall {
+            // ── Forced install message — config overrides smart default ─
+            let forcedMsg = cfg.ui.forcedInstallMessage.isEmpty
+                ? "Your Mac is overdue for a required macOS \(cfg.isMajor ? "upgrade" : "update"). The installation is beginning automatically — no action is needed from you."
+                : cfg.ui.forcedInstallMessage
 
-                // Default notice bullets — can be overridden via config
-                let defaultNotice = [
-                    "Save any open work now",
-                    "This window cannot be closed",
-                    "If the window disappears, the update continues in the background",
-                    "Your Mac will restart automatically when ready",
-                    "The process takes approximately \(cfg.isMajor ? "30–45" : "15–20") minutes"
-                ]
-                // If admin set custom notice, split by \n into bullets
-                let noticeItems: [String] = cfg.ui.forcedInstallNotice.isEmpty
-                    ? defaultNotice
-                    : cfg.ui.forcedInstallNotice
-                        .resolvedNewlines
-                        .components(separatedBy: "\n")
-                        .map { $0.trimmingCharacters(in: .whitespaces) }
-                        .filter { !$0.isEmpty }
+            // Default notice bullets — can be overridden via config
+            let defaultNotice = [
+                "Save any open work now",
+                "This window cannot be closed",
+                "If the window disappears, the update continues in the background",
+                "Your Mac will restart automatically when ready",
+                "The process takes approximately \(cfg.isMajor ? "30–45" : "15–20") minutes"
+            ]
+            // If admin set custom notice, split by \n into bullets
+            let noticeItems: [String] = cfg.ui.forcedInstallNotice.isEmpty
+                ? defaultNotice
+                : cfg.ui.forcedInstallNotice
+                    .resolvedNewlines
+                    .components(separatedBy: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
 
-                VStack(spacing: 12) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "clock.badge.exclamationmark.fill")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Color.orange)
-                        Text("Automatic Update in Progress")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.primary)
-                    }
+            Text(forcedMsg.resolvedNewlines)
+                .font(.system(size: 13))
+                .pushSecondary()
+                .lineSpacing(3)
+                .pushWrap()
 
-                    Text(forcedMsg.resolvedNewlines)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.primary.opacity(0.75))
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(3)
-
-                    // Info box
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.blue)
-                            .padding(.top, 1)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("What to expect")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.primary)
-                            ForEach(noticeItems, id: \.self) { item in
-                                Text("• \(item)")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color.primary.opacity(0.75))
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Color.blue.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.blue.opacity(0.2), lineWidth: 1))
+            // Info box
+            Callout(tone: .blue) {
+                Label("What to expect", systemImage: "info.circle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                ForEach(noticeItems, id: \.self) { item in
+                    Text("• \(item)")
+                        .font(.system(size: 12))
+                        .pushSecondary()
+                        .pushWrap()
                 }
-            } else {
-                // ── Normal hard block — user must click ────────────────────
-                let msg = cfg.ui.deadlineMessage.isEmpty
-                    ? "Your Mac is overdue for a required macOS \(cfg.isMajor ? "upgrade" : "update").\n\nYour IT deadline has passed and no more deferrals are available. Please save your open work and install now.\n\nThe \(cfg.isMajor ? "upgrade" : "update") takes approximately \(cfg.isMajor ? "30–45" : "15–20") minutes and your Mac will restart automatically."
-                    : cfg.ui.deadlineMessage
-                RichMessage(text: msg, fontSize: 13, color: Color.primary.opacity(0.75))
-                    .multilineTextAlignment(.center)
-                UrgentBanner(text: "Deadline passed — immediate installation required")
             }
-            VersionRow(config: cfg)
-            ITContactStrip(config: cfg)
+        } else {
+            // ── Normal hard block — user must click ────────────────────
+            let msg = cfg.ui.deadlineMessage.isEmpty
+                ? "Your Mac is overdue for a required macOS \(cfg.isMajor ? "upgrade" : "update").\n\nYour IT deadline has passed and no more deferrals are available. Please save your open work and install now.\n\nThe \(cfg.isMajor ? "upgrade" : "update") takes approximately \(cfg.isMajor ? "30–45" : "15–20") minutes and your Mac will restart automatically."
+                : cfg.ui.deadlineMessage
+            RichMessage(text: msg, fontSize: 13, color: PushPalette.secondaryText)
+            UrgentBanner(text: "Deadline passed — immediate installation required")
         }
-        .padding(20)
+        RunningAppsRow()
+        VersionRow(config: cfg)
+        ITContactStrip(config: cfg)
     }
 
-    private var actionBar: some View {
-        Group {
-            if ctx.forcedInstall {
-                // During forced install show a non-interactive indicator
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                        .progressViewStyle(CircularProgressViewStyle())
-                    Text("Installing automatically…")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-            } else {
-                PrimaryActionButton(
-                    label:  cfg.isMajor ? cfg.ui.installMajorButtonLabel
-                                         : cfg.ui.installMinorButtonLabel,
-                    icon:   "arrow.down.circle.fill",
-                    color:  accent
-                ) { ctx.exit(.install) }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+    @ViewBuilder private var actionBar: some View {
+        if ctx.forcedInstall {
+            // During forced install show a non-interactive indicator
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                    .progressViewStyle(CircularProgressViewStyle())
+                Text("Installing automatically…")
+                    .font(.system(size: 13, weight: .medium))
+                    .pushSecondary()
             }
+            .frame(maxWidth: .infinity, minHeight: PushMetrics.buttonHeight)
+            .accessibilityElement(children: .combine)
+        } else {
+            PrimaryActionButton(
+                label:  cfg.isMajor ? cfg.ui.installMajorButtonLabel
+                                     : cfg.ui.installMinorButtonLabel,
+                icon:   "arrow.down.circle.fill",
+                color:  accent
+            ) { ctx.exit(.install) }
         }
     }
 }
@@ -293,7 +285,7 @@ struct ToastView: View {
     @State private var secondsLeft = 0
     @State private var autoClosed = false
     private var toast: UIConfig.ToastCfg { ctx.config.toast }
-    private var accent: Color { ctx.config.accentColor }
+    private var accent: Color { ctx.config.pushPrimary }
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var message: String {
@@ -313,54 +305,44 @@ struct ToastView: View {
         ["topLeft", "bottomLeft"].contains(toast.position) ? -18 : 18
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 12) {
-                AppIconView(config: ctx.config, size: 46)
-                VStack(alignment: .leading, spacing: 4) {
+        ToastCard(width: CGFloat(min(700, max(300, toast.width))),
+                  cornerRadius: CGFloat(max(8, toast.cornerRadius)),
+                  surface: ctx.panelSurface,
+                  accessibilityName: PushBrand.appName(ctx.config)) {
+            HStack(alignment: .top, spacing: 12) {
+                AppIconView(config: ctx.config, size: PushMetrics.toastIcon)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
                     Text(ctx.informationalToastMessage == nil ? "Software Update":"Update status")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
+                        .accessibilityAddTraits(.isHeader)
                     Text(ctx.config.friendlyTargetVersion)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .pushSecondary()
                         .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .pushWrap()
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 4)
                 if toast.showCloseButton {
-                    Button { ctx.exit(.dismiss) } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .background(Color.primary.opacity(0.07))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Dismiss this reminder")
-                    .accessibilityLabel("Dismiss this reminder")
+                    PanelCloseButton(label: "Dismiss this reminder") { ctx.exit(.dismiss) }
+                        .padding(.top, -10)
+                        .padding(.trailing, -10)
                 }
             }
             Text(message)
                 .font(.system(size: 13))
                 .foregroundStyle(.primary)
                 .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Label("Restart required", systemImage: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
+                .pushWrap()
+            ChipRow {
+                Chip(text: "Restart required", symbol: "arrow.clockwise")
                 if let deadlineLabel {
-                    Text(deadlineLabel)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(ctx.config.deadlineDate.map { $0 < Date() } == true ? Color.orange : accent)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(accent.opacity(0.08))
-                        .clipShape(Capsule())
+                    Chip(text: deadlineLabel, symbol: "calendar",
+                         tone: ctx.config.deadlineDate.map { $0 < Date() } == true ? PushTone.amber : PushTone.blue)
                 }
             }
-            Rectangle().fill(Color.primary.opacity(0.09)).frame(height: 1)
             HStack(spacing:10) {
                 if ctx.informationalToastMessage != nil {
                     Button("Got it") {ctx.exit(.dismiss)}.buttonStyle(PushToastPrimaryStyle(color:accent))
@@ -382,15 +364,9 @@ struct ToastView: View {
             }
             if (toast.autoDismissSeconds ?? 0) > 0 {
                 Text(hovering ? "Reminder stays open while you hover" : "Closes in \(secondsLeft) seconds")
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).pushSecondary()
             }
         }
-        .padding(18)
-        .frame(width: CGFloat(min(700, max(300, toast.width))))
-        .background(PopupSurface())
-        .clipShape(RoundedRectangle(cornerRadius: CGFloat(max(8, toast.cornerRadius))))
-        .overlay(RoundedRectangle(cornerRadius: CGFloat(max(8, toast.cornerRadius))).stroke(Color.primary.opacity(0.14), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.22), radius: 20, x: 0, y: 8)
         .opacity(visible ? 1 : 0)
         .offset(x: visible ? 0 : slideOffset)
         .onAppear {
@@ -415,45 +391,37 @@ struct DownloadView: View {
     @State private var liveProgress: Double = 0
     @State private var liveSubtitle: String = "Preparing download…"
     private let timer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
-    private var accent: Color { ctx.config.accentColor }
+    private var accent: Color { ctx.config.pushPrimary }
 
     var body: some View {
-        PopupCard(width:CGFloat(ctx.config.ui.popupWidth),showTrafficLights:false){
-            PopupHeader(config:ctx.config,subtitle:ctx.config.downloadCopy(ctx.config.ui.downloadHeader,fallback:DownloadWording.header),compact:true)
-            PushDivider()
-            VStack(alignment:.leading,spacing:22){
-                UpdateStageTrack(stage:0)
-                VStack(alignment:.leading,spacing:9){
-                    Text(ctx.config.downloadCopy(ctx.config.ui.downloadTitle,fallback:DownloadWording.title))
-                        .font(.system(size:23,weight:.semibold)).tracking(-0.4)
-                        .foregroundStyle(.primary).fixedSize(horizontal:false,vertical:true)
-                    if !ctx.config.ui.downloadingMessage.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        Text(ctx.config.downloadCopy(ctx.config.ui.downloadingMessage))
-                            .font(.system(size:13)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal:false,vertical:true).lineSpacing(3)
-                    }
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: false, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config,
+                        title: ctx.config.downloadCopy(ctx.config.ui.downloadTitle, fallback: DownloadWording.title),
+                        symbol: "arrow.down", tone: .blue)
+            StepList.update(stage: 0, axis: .horizontal, tint: accent)
+            if !ctx.config.ui.downloadingMessage.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                Text(ctx.config.downloadCopy(ctx.config.ui.downloadingMessage))
+                    .font(.system(size:13)).pushSecondary()
+                    .pushWrap().lineSpacing(3)
+            }
+            VStack(alignment:.leading, spacing:10) {
+                HStack(alignment:.firstTextBaseline) {
+                    Text(ctx.config.downloadCopy(ctx.config.ui.downloadHeader, fallback: DownloadWording.header))
+                        .font(.system(size:12, weight:.medium)).pushSecondary()
+                    Spacer()
+                    Text("\(Int(liveProgress*100))%")
+                        .font(.system(size:24, weight:.semibold, design:.rounded)).monospacedDigit()
+                        .foregroundStyle(Color.primary)
                 }
-                VStack(alignment:.leading,spacing:12){
-                    HStack(alignment:.firstTextBaseline){
-                        Text("Download progress").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(Int(liveProgress*100))%")
-                            .font(.system(size:27,weight:.semibold,design:.rounded)).monospacedDigit().foregroundStyle(accent)
-                    }
-                    GeometryReader{geo in
-                        ZStack(alignment:.leading){
-                            Capsule().fill(Color.primary.opacity(0.08))
-                            Capsule().fill(accent).frame(width:geo.size.width*liveProgress)
-                                .animation(.linear(duration:1.5),value:liveProgress)
-                        }
-                    }.frame(height:8)
-                    Text(liveSubtitle).font(.system(size:12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
-                }
-                if !ctx.config.ui.downloadFooter.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                    UpdateGuidance(text:ctx.config.downloadCopy(ctx.config.ui.downloadFooter))
-                }
-            }.padding(26)
+                PushProgressBar(value: liveProgress, tint: accent)
+                Text(liveSubtitle).font(.system(size:12)).pushSecondary()
+                    .pushWrap().lineSpacing(2)
+            }
+            .accessibilityElement(children: .combine)
+            if !ctx.config.ui.downloadFooter.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                UpdateGuidance(text:ctx.config.downloadCopy(ctx.config.ui.downloadFooter))
+            }
         }
         .onAppear {
             liveProgress = ctx.downloadProgress
@@ -486,42 +454,52 @@ struct InstallingView: View {
     private let pulser = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
     // Both native (quick-restart) and startosinstall paths write to this file
     private let progressFile = "/dev/null"
+    private var accent: Color { ctx.config.pushPrimary }
 
     var body: some View {
-        PopupCard(width:CGFloat(ctx.config.ui.popupWidth),showTrafficLights:false){
-            PopupHeader(config:ctx.config,subtitle:"Installation preparation",compact:true)
-            PushDivider()
-            VStack(alignment:.leading,spacing:22){
-                UpdateStageTrack(stage:1)
-                VStack(alignment:.leading,spacing:9){
-                    Text(ctx.isSelfServiceOffer ? "Preparing your Mac":"Preparing the update")
-                        .font(.system(size:23,weight:.semibold)).tracking(-0.4)
-                    Text(ctx.config.friendlyTargetVersion).font(.system(size:13)).foregroundStyle(.secondary)
-                    if !ctx.config.ui.installingMessage.isEmpty {
-                        RichMessage(text:ctx.config.ui.installingMessage,fontSize:13,color:Color(NSColor.secondaryLabelColor))
+        // Dark, immersive presentation inside the existing popup window.
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface, immersive: true,
+                  showTrafficLights: false, accessibilityName: PushBrand.appName(ctx.config)) {
+            VStack(spacing: 10) {
+                IconTile(symbol: "gearshape.2.fill", tone: .blue, size: 80)
+                Text(PushBrand.eyebrow(ctx.config))
+                    .font(.system(size: 12, weight: .medium)).pushSecondary()
+                Text(ctx.isSelfServiceOffer ? "Preparing your Mac":"Preparing the update")
+                    .font(.system(size: 24, weight: .semibold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Chip(text: ctx.config.friendlyTargetVersion, symbol: "desktopcomputer", tone: .blue)
+            }
+            .frame(maxWidth: .infinity)
+            if !ctx.config.ui.installingMessage.isEmpty {
+                RichMessage(text: ctx.config.ui.installingMessage, fontSize: 13, color: PushPalette.secondaryText)
+            }
+            Callout { StepList.update(stage: 1, tint: accent) }
+            VStack(alignment:.leading, spacing:10) {
+                HStack(alignment:.firstTextBaseline) {
+                    Text("Installation preparation").font(.system(size:12, weight:.medium)).pushSecondary()
+                    Spacer()
+                    if progress>0.009 {
+                        Text("\(Int(progress*100))%").font(.system(size:24, weight:.semibold, design:.rounded)).monospacedDigit()
                     }
                 }
-                VStack(alignment:.leading,spacing:12){
-                    HStack(alignment:.firstTextBaseline){
-                        Text("Installation preparation").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
-                        Spacer()
-                        if progress>0.009 {Text("\(Int(progress*100))%").font(.system(size:27,weight:.semibold,design:.rounded)).monospacedDigit().foregroundStyle(ctx.config.accentColor)}
-                    }
-                    GeometryReader{geo in
-                        ZStack(alignment:.leading){
-                            Capsule().fill(Color.primary.opacity(0.08))
-                            if progress>0.009 {
-                                Capsule().fill(ctx.config.accentColor).frame(width:geo.size.width*progress).animation(.linear(duration:1.5),value:progress)
-                            }else{
-                                Capsule().fill(ctx.config.accentColor.opacity(0.65)).frame(width:geo.size.width*0.25).offset(x:pulseOffset*geo.size.width*0.75)
-                            }
+                if progress>0.009 {
+                    PushProgressBar(value: progress, tint: accent)
+                } else {
+                    GeometryReader { geo in
+                        ZStack(alignment:.leading) {
+                            Capsule().fill(Color.white.opacity(0.14))
+                            Capsule().fill(accent.opacity(0.9)).frame(width:geo.size.width*0.25).offset(x:pulseOffset*geo.size.width*0.75)
                         }
-                    }.frame(height:8)
-                    Text(subtitle.isEmpty ? "Getting everything ready. Your Mac will restart when preparation is complete.":subtitle)
-                        .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+                    }
+                    .frame(height:8)
+                    .clipShape(Capsule())
+                    .accessibilityLabel("Preparing, progress not yet available")
                 }
-                UpdateGuidance(text:"Keep your Mac connected to power. Do not shut down or close the lid during preparation.")
-            }.padding(26)
+                Text(subtitle.isEmpty ? "Getting everything ready. Your Mac will restart when preparation is complete.":subtitle)
+                    .font(.system(size:12)).pushSecondary().pushWrap().lineSpacing(2)
+            }
+            UpdateGuidance(text:"Keep your Mac connected to power. Do not shut down or close the lid during preparation.")
         }
         .onReceive(ticker) { _ in dotCount = dotCount % 3 + 1 }
         .onReceive(poller) { _ in
@@ -549,29 +527,30 @@ struct RebootingView: View {
     @EnvironmentObject var ctx: UIContext
     @State private var secondsLeft = 60
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    private var accent: Color { ctx.config.accentColor }
+    private var accent: Color { ctx.config.pushPrimary }
+    private var installsNext: Bool { ctx.isSelfServiceOffer && !ctx.restartPrepared }
 
     var body: some View {
-        PopupCard(width:CGFloat(ctx.config.ui.popupWidth),showTrafficLights:false){
-            PopupHeader(config:ctx.config,subtitle:ctx.restartPrepared ? "Ready to restart":"Restart required",compact:true)
-            PushDivider()
-            VStack(spacing:22){
-                if ctx.restartPrepared {UpdateStageTrack(stage:2)}
-                VStack(spacing:8){
-                    Text(ctx.isSelfServiceOffer && !ctx.restartPrepared ? "Ready for installation":"Your Mac is ready to restart")
-                        .font(.system(size:23,weight:.semibold)).tracking(-0.4).multilineTextAlignment(.center)
-                    Text(ctx.isSelfServiceOffer && !ctx.restartPrepared ? "The download is ready. Save your work now. Installation begins next, and macOS will restart when ready.":"Save your work now. Your Mac will restart to finish the macOS update.")
-                        .font(.system(size:13)).foregroundStyle(.secondary).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).lineSpacing(3)
-                }
-                VStack(spacing:5){
-                    Text("\(secondsLeft)").font(.system(size:52,weight:.medium,design:.rounded)).monospacedDigit().foregroundStyle(accent).contentTransition(.numericText())
-                    Text(ctx.isSelfServiceOffer && !ctx.restartPrepared ? "seconds until installation begins":"seconds until restart")
-                        .font(.system(size:12)).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity).padding(.vertical,16)
-                    .background(accent.opacity(0.06),in:RoundedRectangle(cornerRadius:16))
-                CountdownDrainBar(progress:Double(secondsLeft)/60.0,color:accent)
-                PrimaryActionButton(label:ctx.isSelfServiceOffer && !ctx.restartPrepared ? "Continue":"Restart now",icon:"restart.circle.fill",color:accent){ctx.exit(.install)}
-            }.padding(26)
+        // Dark, immersive presentation inside the existing popup window.
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface, immersive: true,
+                  showTrafficLights: false, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config,
+                        title: installsNext ? "Ready for installation":"Your Mac is ready to restart",
+                        symbol: "arrow.clockwise", tone: .blue)
+            Text(installsNext ? "The download is ready. Save your work now. Installation begins next, and macOS will restart when ready.":"Save your work now. Your Mac will restart to finish the macOS update.")
+                .font(.system(size:13)).pushSecondary().pushWrap().lineSpacing(3)
+            VStack(spacing: 8) {
+                CountdownRing(remaining: secondsLeft, total: 60, tone: installsNext ? .blue : .red, size: 120)
+                Text(installsNext ? "until installation begins":"until restart")
+                    .font(.system(size:12, weight: .medium)).pushSecondary()
+            }
+            .frame(maxWidth: .infinity)
+            if ctx.restartPrepared { StepList.update(stage: 2, axis: .horizontal, tint: accent) }
+            RunningAppsRow()
+            PrimaryActionButton(label: installsNext ? "Continue":"Restart now",
+                                icon: "restart.circle.fill",
+                                color: accent,
+                                destructive: !installsNext) { ctx.exit(.install) }
         }
         .onReceive(timer) { _ in
             if secondsLeft > 0 { secondsLeft -= 1 }
@@ -584,30 +563,30 @@ struct RebootingView: View {
 
 struct CompliantView: View {
     @EnvironmentObject var ctx: UIContext
+    @State private var checkedAt = Date()
 
     var body: some View {
-        PopupCard(width: CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config: ctx.config, subtitle: "Up to Date", title: "Software Update")
-            PushDivider()
-            VStack(spacing: 16) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.green)
-                Text("Your Mac is Up to Date")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                RichMessage(
-                    text: ctx.config.ui.alreadyUpToDateMessage.isEmpty
-                        ? "Your Mac is running the required version of macOS. No action is needed — you are fully compliant with your organization\'s IT policy."
-                        : ctx.config.ui.alreadyUpToDateMessage,
-                    fontSize: 13,
-                    color: Color(NSColor.secondaryLabelColor)
-                )
-                VersionRow(config: ctx.config)
-                Button("Done") { ctx.exit(.dismiss) }
-                    .buttonStyle(PushSecondaryButtonStyle())
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config, title: "You're up to date",
+                        symbol: "checkmark", tone: .green)
+            ChipRow {
+                Chip(text: "macOS \(ctx.config.currentVersion)", symbol: "checkmark.circle.fill", tone: .green)
+                Chip(text: "Checked " + checkedAt.formatted(date: .omitted, time: .shortened), symbol: "clock")
             }
-            .padding(24)
+            RichMessage(
+                text: ctx.config.ui.alreadyUpToDateMessage.isEmpty
+                    ? "Your Mac is running the required version of macOS. No action is needed — you are fully compliant with your organization\'s IT policy."
+                    : ctx.config.ui.alreadyUpToDateMessage,
+                fontSize: 13,
+                color: PushPalette.secondaryText
+            )
+            VersionRow(config: ctx.config)
+            HStack {
+                Spacer()
+                Button("Done") { ctx.exit(.dismiss) }
+                    .buttonStyle(PrimaryButtonStyle(color: ctx.config.pushPrimary))
+            }
         }
     }
 }
@@ -618,30 +597,26 @@ struct ErrorView: View {
     @EnvironmentObject var ctx: UIContext
 
     var body: some View {
-        PopupCard(width: CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config: ctx.config, subtitle: "Something Went Wrong", urgent: true)
-            PushDivider()
-            VStack(spacing: 14) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 32))
-                    .foregroundStyle(Color.red)
-                VStack(spacing: 8) {
-                    Text(ctx.errorMessage.resolvedNewlines)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(NSColor.secondaryLabelColor))
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(2)
-                    Text("The update will be retried automatically on the next check. If this problem persists, please contact IT support.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(NSColor.tertiaryLabelColor))
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(2)
-                }
-                ITContactStrip(config: ctx.config)
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config, title: "Something went wrong",
+                        symbol: "exclamationmark", tone: .red)
+            Text(ctx.errorMessage.resolvedNewlines)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.primary)
+                .lineSpacing(2)
+                .pushWrap()
+            Text("The update will be retried automatically on the next check. If this problem persists, please contact IT support.")
+                .font(.system(size: 12))
+                .pushSecondary()
+                .lineSpacing(2)
+                .pushWrap()
+            ITContactStrip(config: ctx.config)
+            HStack {
+                Spacer()
                 Button("Dismiss") { ctx.exit(.dismiss) }
-                    .buttonStyle(PushSecondaryButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(24)
         }
     }
 }
@@ -671,69 +646,61 @@ struct PowerWaitView: View {
     }
 
     var body: some View {
-        PopupCard(width: CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config: ctx.config,
-                        subtitle: powerFound ? "AC power connected" : "Waiting for AC power…")
-            PushDivider()
-            VStack(spacing: 20) {
-                Image(systemName: powerFound ? "bolt.circle.fill" : "bolt.fill")
-                    .font(.system(size: 32))
-                    .foregroundColor(powerFound ? Color.green : Color.orange)
-                    .animation(.easeInOut(duration: 0.3), value: powerFound)
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config,
+                        title: powerFound ? "AC power connected" : "Waiting for AC power…",
+                        symbol: powerFound ? "bolt.fill" : "battery.100.bolt",
+                        tone: powerFound ? .green : .amber)
+                .animation(.easeInOut(duration: 0.3), value: powerFound)
 
-                Text((powerFound
-                     ? "Power detected — continuing installation…"
-                     : ctx.config.ui.preflightPowerMessage.isEmpty
-                         ? "Please connect your Mac to your power adapter before the update begins.\n\nThe installation requires a stable power source to prevent interruption during the process."
-                         : ctx.config.ui.preflightPowerMessage).resolvedNewlines)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(NSColor.secondaryLabelColor))
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
+            Text((powerFound
+                 ? "Power detected — continuing installation…"
+                 : ctx.config.ui.preflightPowerMessage.isEmpty
+                     ? "Please connect your Mac to your power adapter before the update begins.\n\nThe installation requires a stable power source to prevent interruption during the process."
+                     : ctx.config.ui.preflightPowerMessage).resolvedNewlines)
+                .font(.system(size: 13))
+                .pushSecondary()
+                .lineSpacing(3)
+                .pushWrap()
 
-                // Progress bars
-                VStack(spacing: 8) {
-                    HStack {
-                        Text(statusText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(timerDisplay)
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(secondsLeft < 60 ? Color.red : Color.orange)
-                    }
-
-                    // Indeterminate shimmer (active search)
-                    IndeterminateBar(color: powerFound ? Color.green : Color.orange)
-
-                    // Countdown drain
-                    CountdownDrainBar(
-                        progress: progress,
-                        color: secondsLeft < 60 ? Color.red.opacity(0.5)
-                                                : Color.orange.opacity(0.35)
-                    )
+            // Progress bars
+            VStack(spacing: 8) {
+                HStack {
+                    Text(statusText)
+                        .font(.system(size: 12))
+                        .pushSecondary()
+                    Spacer()
+                    Chip(text: timerDisplay, symbol: "timer", tone: secondsLeft < 60 ? PushTone.red : PushTone.amber)
                 }
+                .accessibilityElement(children: .combine)
 
-                // Steps
-                VStack(spacing: 8) {
-                    tipRow(icon: "powerplug.fill",
-                           title: "Connect your charger",
-                           detail: "Plug in your MagSafe or USB-C power adapter")
-                    tipRow(icon: "bolt.fill",
-                           title: "Keep it connected",
-                           detail: "Installation begins automatically once power is detected")
-                }
+                // Indeterminate shimmer (active search)
+                IndeterminateBar(color: powerFound ? PushTone.green.solid : PushTone.amber.solid)
+
+                // Countdown drain
+                CountdownDrainBar(
+                    progress: progress,
+                    color: secondsLeft < 60 ? PushTone.red.solid.opacity(0.6)
+                                            : PushTone.amber.solid.opacity(0.45)
+                )
             }
-            .padding(20)
 
-            PushDivider()
+            // Steps
+            VStack(spacing: 8) {
+                tipRow(icon: "powerplug.fill",
+                       title: "Connect your charger",
+                       detail: "Plug in your MagSafe or USB-C power adapter")
+                tipRow(icon: "bolt.fill",
+                       title: "Keep it connected",
+                       detail: "Installation begins automatically once power is detected")
+            }
+
             HStack {
                 Spacer()
                 Button("Skip for now") { ctx.exit(.dismiss) }
-                    .buttonStyle(PushSecondaryButtonStyle())
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
         }
         .onAppear {
             totalSeconds = ctx.config.preflight.powerCheckTimeoutMinutes * 60
@@ -755,31 +722,22 @@ struct PowerWaitView: View {
     }
 
     private func tipRow(icon: String, title: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.primary.opacity(0.06))
-                    .frame(width: 36, height: 36)
-                Image(systemName: icon)
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
+        Callout {
+            HStack(spacing: 12) {
+                IconTile(symbol: icon, tone: .slate, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .pushSecondary()
+                        .pushWrap()
+                }
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Text(detail)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(1)
-            }
-            Spacer()
+            .accessibilityElement(children: .combine)
         }
-        .padding(12)
-        .background(Color.primary.opacity(0.04))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-        .cornerRadius(10)
     }
 
     private func checkPower() {
@@ -812,10 +770,11 @@ struct PowerWaitView: View {
 
 struct DiskSpaceView: View {
     @EnvironmentObject var ctx: UIContext
+    @Environment(\.colorScheme) private var scheme
     @State private var actionError = ""
     @State private var showActionError = false
     private var supportURL: URL? { supportContactURL(email:ctx.config.ui.itContactEmail, website:ctx.config.ui.helpURL) }
-    private var accent: Color { ctx.config.accentColor }
+    private var accent: Color { ctx.config.pushPrimary }
 
     private var neededGB:  Double { ctx.diskRequiredGB }
     private var availGB:   Double { ctx.diskAvailableGB }
@@ -823,115 +782,82 @@ struct DiskSpaceView: View {
     private var gaugeProgress: Double { min(1.0, availGB / neededGB) }
 
     var body: some View {
-        PopupCard(width: CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config: ctx.config,
-                        subtitle: String(format: "%.1f GB more needed", shortfall),
-                        urgent: true)
-            PushDivider()
-            VStack(spacing: 14) {
-                // Storage gauge
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Available storage")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                        .kerning(0.5)
-                        .textCase(.uppercase)
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config,
+                        title: String(format: "%.1f GB more needed", shortfall),
+                        symbol: "internaldrive.fill", tone: .amber)
 
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.primary.opacity(0.07))
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.red)
-                                .frame(width: geo.size.width * gaugeProgress)
-                        }
-                    }
-                    .frame(height: 8)
-
-                    HStack {
-                        Text(String(format: "%.1f GB available", availGB))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.red)
-                        Spacer()
-                        Text(String(format: "%.0f GB needed", neededGB))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(NSColor.tertiaryLabelColor))
-                    }
+            // Storage gauge
+            Callout {
+                Text("Available storage")
+                    .font(.system(size: 12, weight: .medium))
+                    .pushSecondary()
+                PushProgressBar(value: gaugeProgress, tint: PushTone.red.solid, animationDuration: 0)
+                HStack {
+                    Text(String(format: "%.1f GB available", availGB))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PushTone.red.chipText(scheme))
+                    Spacer()
+                    Text(String(format: "%.0f GB needed", neededGB))
+                        .font(.system(size: 12))
+                        .pushSecondary()
                 }
-                .padding(14)
-                .background(Color.primary.opacity(0.04))
-                .overlay(RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-                .cornerRadius(10)
-
-                // Explanation
-                Text("Your Mac needs \(String(format: "%.1f", shortfall)) GB more free space before the update can begin. Free up space using the suggestions below — the update will resume automatically once enough storage is available.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(NSColor.secondaryLabelColor))
-                    .multilineTextAlignment(.leading)
-                    .lineSpacing(2)
-
-                // Tips
-                VStack(spacing: 0) {
-                    tipRow(symbol: "trash.fill",        color: Color.red,
-                           text: "Empty the Trash")
-                    PushDivider()
-                    tipRow(symbol: "square.grid.2x2",   color: Color.orange,
-                           text: "Remove unused apps")
-                    PushDivider()
-                    tipRow(symbol: "folder.fill",        color: Color.blue,
-                           text: "Clear your Downloads folder")
-                    PushDivider()
-                    tipRow(symbol: "icloud.fill",        color: Color.teal,
-                           text: "Move files to iCloud Drive")
-                }
-                .background(Color.primary.opacity(0.04))
-                .overlay(RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-                .cornerRadius(10)
-
-                ITContactStrip(config: ctx.config)
             }
-            .padding(20)
+            .accessibilityElement(children: .combine)
 
-            PushDivider()
+            // Explanation
+            Text("Your Mac needs \(String(format: "%.1f", shortfall)) GB more free space before the update can begin. Free up space using the suggestions below — the update will resume automatically once enough storage is available.")
+                .font(.system(size: 13))
+                .pushSecondary()
+                .lineSpacing(2)
+                .pushWrap()
+
+            // Tips
+            VStack(spacing: 0) {
+                tipRow(symbol: "trash.fill",        tone: .red,    text: "Empty the Trash")
+                PushDivider()
+                tipRow(symbol: "square.grid.2x2",   tone: .amber,  text: "Remove unused apps")
+                PushDivider()
+                tipRow(symbol: "folder.fill",       tone: .blue,   text: "Clear your Downloads folder")
+                PushDivider()
+                tipRow(symbol: "icloud.fill",       tone: .slate,  text: "Move files to iCloud Drive")
+            }
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(PushPalette.well(scheme)))
+
+            ITContactStrip(config: ctx.config)
 
             // Footer buttons
-            HStack(spacing: 10) {
+            ButtonBar {
                 Button(supportURL == nil ? "Close" : "Contact IT") { openSupport() }
-                    .buttonStyle(PushSecondaryButtonStyle())
-                Spacer()
+                    .buttonStyle(SecondaryButtonStyle())
+            } trailing: {
                 Button(action: openStorageSettings) {
                     HStack(spacing: 6) {
                         Image(systemName: "internaldrive")
-                            .font(.system(size: 13, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text(ctx.config.preflight.diskSpaceLearnMoreURL.isEmpty ? "Open Storage Settings" : "Storage Help")
-                            .font(.system(size: 13, weight: .semibold))
                     }
                 }
-                .buttonStyle(PushPrimaryButtonStyle(color: accent))
+                .buttonStyle(PrimaryButtonStyle(color: accent))
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
         }
         .alert("Could not open the requested destination", isPresented:$showActionError) {
             Button("OK", role:.cancel) { ctx.noteAction("Acknowledge action error") }
         } message: { Text(actionError) }
     }
 
-    private func tipRow(symbol: String, color: Color, text: String) -> some View {
+    private func tipRow(symbol: String, tone: PushTone, text: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 13))
-                .foregroundStyle(color)
-                .frame(width: 22)
+            IconTile(symbol: symbol, tone: tone, size: 26)
             Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(Color(NSColor.secondaryLabelColor))
+                .font(.system(size: 13))
+                .foregroundStyle(Color.primary)
             Spacer()
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
     private func openSupport() {
@@ -952,46 +878,44 @@ struct PasswordView: View {
     private var config: UIConfig { ctx.config }
 
     var body: some View {
-        PopupCard(width: CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config: ctx.config, subtitle: "Authentication Required")
-            PushDivider()
-            VStack(spacing: 16) {
-                Text(config.ui.passwordPromptMessage.isEmpty
-                         ? "Enter the password for \(localAccount.isEmpty ? "your account" : localAccount) to install the update.\n\nYour password will be saved securely in your login keychain so future updates can install automatically."
-                         : config.ui.passwordPromptMessage.resolvedNewlines)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(NSColor.secondaryLabelColor))
-                    .multilineTextAlignment(.center)
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(ctx.config)) {
+            PanelHeader(config: ctx.config, title: "Authentication Required",
+                        symbol: "lock.fill", tone: .slate)
+            Text(config.ui.passwordPromptMessage.isEmpty
+                     ? "Enter the password for \(localAccount.isEmpty ? "your account" : localAccount) to install the update.\n\nYour password will be saved securely in your login keychain so future updates can install automatically."
+                     : config.ui.passwordPromptMessage.resolvedNewlines)
+                .font(.system(size: 13))
+                .pushSecondary()
+                .pushWrap()
 
-                VStack(spacing: 6) {
-                    SecureField("Password", text: $password)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { submit() }
-                        .disabled(validating)
-                        .offset(x: shaking ? -8 : 0)
-                        .animation(shaking
-                            ? .easeInOut(duration: 0.05).repeatCount(6, autoreverses: true)
-                            : .default, value: shaking)
+            VStack(alignment: .leading, spacing: 6) {
+                SecureField("Password", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.large)
+                    .onSubmit { submit() }
+                    .disabled(validating)
+                    .offset(x: shaking ? -8 : 0)
+                    .animation(shaking
+                        ? .easeInOut(duration: 0.05).repeatCount(6, autoreverses: true)
+                        : .default, value: shaking)
 
-                    if !errorMsg.isEmpty {
-                        Text(errorMsg)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.red)
-                            .transition(.opacity)
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    if !ctx.forcedInstall {
-                        Button("Cancel") { ctx.exit(.dismiss) }
-                            .buttonStyle(PushSecondaryButtonStyle())
-                    }
-                    Button(validating ? "Verifying…" : "Continue") { submit() }
-                        .buttonStyle(PushPrimaryButtonStyle(color: ctx.config.accentColor))
-                        .disabled(password.isEmpty || validating)
+                if !errorMsg.isEmpty {
+                    NoticeLine(text: errorMsg, symbol: "xmark.circle.fill", tone: .red)
+                        .transition(.opacity)
                 }
             }
-            .padding(24)
+
+            ButtonBar {
+                if !ctx.forcedInstall {
+                    Button("Cancel") { ctx.exit(.dismiss) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
+            } trailing: {
+                Button(validating ? "Verifying…" : "Continue") { submit() }
+                    .buttonStyle(PrimaryButtonStyle(color: ctx.config.pushPrimary))
+                    .disabled(password.isEmpty || validating)
+            }
         }
     }
 
@@ -1054,40 +978,39 @@ struct PasswordView: View {
 struct RebootNudgeView: View {
     @EnvironmentObject var ctx: UIContext
     private var cfg: UIConfig { ctx.config }
-    private var accent: Color { cfg.accentColor }
+    private var accent: Color { cfg.pushPrimary }
 
     var body: some View {
-        PopupCard(width: CGFloat(cfg.ui.popupWidth)) {
-            PopupHeader(config: cfg, subtitle: "Restart Recommended")
-            PushDivider()
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Your Mac has been running for **\(ctx.uptimeDays) days** without a restart.")
-                    .font(.system(size: 14))
-
-                Text("Restarting helps with performance, frees up memory, and ensures security updates are fully applied.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-
-                if ctx.uptimeDeferralsRemaining > 0 {
-                    Text("You can postpone \(ctx.uptimeDeferralsRemaining) more time\(ctx.uptimeDeferralsRemaining == 1 ? "" : "s") before a restart will be required.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
-                }
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(cfg)) {
+            PanelHeader(config: cfg, title: "Restart Recommended",
+                        symbol: "clock.arrow.circlepath", tone: .amber)
+            ChipRow {
+                Chip(text: "Running \(ctx.uptimeDays) day\(ctx.uptimeDays == 1 ? "" : "s")", symbol: "clock", tone: .amber)
+                Chip(text: "1 restart", symbol: "arrow.clockwise")
             }
-            .padding(20)
-            PushDivider()
+            Text("Your Mac has been running for **\(ctx.uptimeDays) days** without a restart.")
+                .font(.system(size: 14))
+                .pushWrap()
 
-            HStack(spacing: 10) {
+            Text("Restarting helps with performance, frees up memory, and ensures security updates are fully applied.")
+                .font(.system(size: 13))
+                .pushSecondary()
+                .pushWrap()
+
+            if ctx.uptimeDeferralsRemaining > 0 {
+                PostponeMeter(deadline: nil, left: ctx.uptimeDeferralsRemaining, total: nil)
+            }
+            RunningAppsRow()
+
+            ButtonBar {
                 Button("Later") { ctx.exit(.defer_) }
-                    .buttonStyle(PushSecondaryButtonStyle())
-                Spacer()
+                    .buttonStyle(SecondaryButtonStyle())
+            } trailing: {
                 Button("Restart Now") { ctx.exit(.install) }
-                    .buttonStyle(PushPrimaryButtonStyle(color: accent))
+                    .buttonStyle(PrimaryButtonStyle(color: accent))
                     .keyboardShortcut(.return)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
         }
     }
 }
@@ -1101,65 +1024,50 @@ struct RebootNudgeView: View {
 struct RebootForceView: View {
     @EnvironmentObject var ctx: UIContext
     @State private var remaining: Int = 0
+    @State private var total: Int = 1          // ring scale only
     @State private var timer: Timer?
     private var cfg: UIConfig { ctx.config }
-    private var accent: Color { cfg.accentColor }
-
-    private var timeString: String {
-        let m = remaining / 60
-        let s = remaining % 60
-        return String(format: "%d:%02d", m, s)
-    }
+    private var accent: Color { cfg.pushPrimary }
 
     var body: some View {
-        PopupCard(width: CGFloat(cfg.ui.popupWidth)) {
-            PopupHeader(config: cfg, subtitle: "Restart Required")
-            PushDivider()
-            VStack(spacing: 18) {
-                Text("Your Mac has been running for **\(ctx.uptimeDays) days** without a restart.")
-                    .font(.system(size: 14))
-                    .multilineTextAlignment(.center)
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: PushBrand.appName(cfg)) {
+            PanelHeader(config: cfg, title: "Restart Required",
+                        symbol: "exclamationmark", tone: .red)
+            Text("Your Mac has been running for **\(ctx.uptimeDays) days** without a restart.")
+                .font(.system(size: 14))
+                .pushWrap()
 
-                Text("To keep your system secure and stable, your Mac will restart now.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            Text("To keep your system secure and stable, your Mac will restart now.")
+                .font(.system(size: 13))
+                .pushSecondary()
+                .pushWrap()
 
-                // Big visible countdown
-                VStack(spacing: 4) {
-                    Text("Restarting in")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text(timeString)
-                        .font(.system(size: 38, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(remaining < 60 ? .red : accent)
-                        .contentTransition(.numericText())
-                }
-                .padding(.vertical, 8)
-
-                Text("Please save your work. Your Mac will restart automatically when the timer reaches zero.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
+            // Big visible countdown
+            VStack(spacing: 8) {
+                Text("Restarting in")
+                    .font(.system(size: 12, weight: .medium))
+                    .pushSecondary()
+                CountdownRing(remaining: remaining, total: total, tone: .red, size: 96, lineWidth: 8)
             }
-            .padding(20)
-            PushDivider()
+            .frame(maxWidth: .infinity)
 
-            HStack {
-                Spacer()
-                Button("Restart Now") {
-                    timer?.invalidate()
-                    ctx.exit(.install)
-                }
-                .buttonStyle(PushPrimaryButtonStyle(color: accent))
-                .keyboardShortcut(.return)
+            Text("Please save your work. Your Mac will restart automatically when the timer reaches zero.")
+                .font(.system(size: 12))
+                .pushSecondary()
+                .pushWrap()
+            RunningAppsRow()
+
+            Button("Restart Now") {
+                timer?.invalidate()
+                ctx.exit(.install)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .buttonStyle(DestructiveButtonStyle(fullWidth: true))
+            .keyboardShortcut(.return)
         }
         .onAppear {
             remaining = max(1, ctx.uptimeTimerSeconds)
+            total = remaining
             timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 if remaining > 0 { remaining -= 1 }
                 if remaining == 0 {
@@ -1177,47 +1085,229 @@ struct RebootForceView: View {
 // MARK: - Grouped application update toast
 // Developer: Sebastian Santos
 // Attribution ID: PUSH-DEV-SEBASTIAN-SANTOS
+// One window, several modes (AppPromptMode): the grouped prompt, the single-app
+// "needs to close" prompt, the completion toasts after a quiet update, and the
+// progress view the prompts turn into after Update / Quit & update.
 struct AppUpdatesToast: View {
     @EnvironmentObject var ctx: UIContext
-    private var accent: Color { ctx.config.accentColor }
-    var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack(spacing:12) {
-                AppIconView(config:ctx.config,size:44)
-                VStack(alignment:.leading,spacing:3) {
-                    Text("App updates available").font(.system(size:15,weight:.bold))
-                    Text("\(ctx.appUpdates.count) approved apps · save your work").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength:4)
-                Button { ctx.exit(.dismiss) } label: { Image(systemName:"xmark").frame(width:28,height:28) }
-                    .buttonStyle(.plain).accessibilityLabel("Dismiss app updates")
-            }
-            if ctx.isManualTest {
-                Text("PREVIEW · Sample versions. No software will be updated.").font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(ctx.appUpdates) { app in
-                VStack(alignment:.leading,spacing:4) {
-                    HStack { Text(app.name).font(.system(size:13,weight:.semibold)); Spacer(); Image(systemName:"arrow.down.circle").foregroundStyle(accent) }
-                    Text("\(app.installed) → \(app.target)").font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary)
-                    if let deadline = ISO8601DateFormatter().date(from:app.deadline) {
-                        Text(deadline < Date() ? "Update overdue" : "Due " + deadline.formatted(date:.abbreviated,time:.omitted))
-                            .font(.caption2).foregroundStyle(deadline < Date() ? Color.orange : .secondary)
-                    }
-                }.padding(12).background(Color.primary.opacity(0.045)).clipShape(RoundedRectangle(cornerRadius:10))
-            }
-            Text("Close open apps when you're ready. PUSH updates closed apps and leaves your work open.")
-                .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            HStack(spacing:10) {
-                Button("Later") { ctx.exit(.defer_) }.buttonStyle(PushToastSecondaryStyle())
-                Button("Update Closed Apps") { ctx.exit(.install) }.buttonStyle(PushToastPrimaryStyle(color:accent))
+    var body: some View { AppUpdatesModeView(progress: ctx.progress) }
+}
+
+/// Observes the progress model directly: a nested ObservableObject does not
+/// refresh views that only observe UIContext.
+struct AppUpdatesModeView: View {
+    @EnvironmentObject var ctx: UIContext
+    @ObservedObject var progress: AppProgressModel
+    @ViewBuilder var body: some View {
+        if progress.active {
+            AppProgressCard(model: progress)
+        } else {
+            switch ctx.appPromptMode {
+            case .prompt: AppUpdatesPromptCard()
+            case .quit: AppQuitPromptCard()
+            case .done, .doneQuiet: AppUpdatedToastCard(quiet: ctx.appPromptMode == .doneQuiet)
+            case .progress: AppProgressCard(model: progress)
             }
         }
-        .padding(20)
-        .frame(width:CGFloat(min(700,max(300,ctx.config.toast.width))))
-        .background(PopupSurface())
-        .clipShape(RoundedRectangle(cornerRadius:16))
-        .overlay(RoundedRectangle(cornerRadius:16).stroke(Color.primary.opacity(0.12)))
-        .shadow(color:.black.opacity(0.20),radius:20,y:8)
+    }
+}
+
+struct AppUpdatesPromptCard: View {
+    @EnvironmentObject var ctx: UIContext
+    private var accent: Color { ctx.config.pushPrimary }
+    private var openCount: Int { ctx.appUpdates.filter { $0.isOpen }.count }
+    private var primaryTitle: String? { AppUpdatePromptPolicy.primaryTitle(total: ctx.appUpdates.count, open: openCount) }
+    private var subtitle: String {
+        let count = ctx.appUpdates.count
+        return (count == 1 ? "1 approved app" : "\(count) approved apps") + " · save your work"
+    }
+    private var footnote: String {
+        if openCount == 0 { return "PUSH updates only after you choose \(primaryTitle ?? "Update"). Nothing is installed if you choose Later." }
+        if primaryTitle == nil { return "Quit these apps when you're ready. PUSH never force-quits apps and updates them once they're closed." }
+        return "Apps marked Open stay as they are. PUSH updates the closed apps now and never force-quits an app."
+    }
+    var body: some View {
+        ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
+                  cornerRadius: 16,
+                  surface: ctx.panelSurface,
+                  accessibilityName: "Application updates") {
+            HStack(alignment: .top, spacing: 12) {
+                if ctx.appUpdates.count == 1, let only = ctx.appUpdates.first {
+                    InstalledAppIcon(notice: only, size: PushMetrics.toastIcon)
+                } else {
+                    IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
+                    Text("App updates available").font(.system(size: 14, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subtitle)
+                        .font(.system(size: 12)).pushSecondary()
+                }
+                Spacer(minLength: 4)
+                PanelCloseButton(label: "Dismiss app updates") { ctx.exit(.dismiss) }
+                    .padding(.top, -10)
+                    .padding(.trailing, -10)
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · Sample versions. No software will be updated.", symbol: "eye", tone: .blue)
+            }
+            VStack(spacing: 8) {
+                ForEach(ctx.appUpdates) { app in
+                    AppUpdateRow(app: app, tint: accent)
+                }
+            }
+            Text(footnote)
+                .font(.system(size: 12)).pushSecondary().pushWrap()
+            HStack(spacing: 10) {
+                Button("Later") { ctx.exit(.defer_) }.buttonStyle(PushToastSecondaryStyle())
+                if let primaryTitle {
+                    // The window stays open and shows the update (see AppProgressView.swift).
+                    Button(primaryTitle) { ctx.handOff(.install) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
+            }
+        }
+    }
+}
+
+/// One approved app has an update and is open. "Quit & update" asks the app to quit
+/// the normal way (NSRunningApplication.terminate, like Quit in its menu) and waits up
+/// to 30 seconds. It never force-quits: an app that keeps running (for example while it
+/// asks to save) is left open and push-cli installs nothing.
+struct AppQuitPromptCard: View {
+    @EnvironmentObject var ctx: UIContext
+    @State private var quitting = false
+    @State private var stillOpen = false
+    @State private var waited: TimeInterval = 0
+    private var accent: Color { ctx.config.pushPrimary }
+    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    private var app: AppUpdateNotice? { ctx.appUpdates.first }
+
+    // PUSH Admin preview: never looks up or asks a running app to quit.
+    private func runningCopies() -> [NSRunningApplication] { [] }
+
+    private func quitAndUpdate() {
+        // Preview only: the choice is logged and a simulated progress run is shown.
+        ctx.handOff(.quitAndUpdate)
+    }
+
+    var body: some View {
+        ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
+                  cornerRadius: 16,
+                  surface: ctx.panelSurface,
+                  accessibilityName: "Application update") {
+            HStack(alignment: .top, spacing: 12) {
+                // The app's own icon is in the row below; the header uses the PUSH tile
+                // so the same icon isn't shown twice.
+                IconTile(symbol: "arrow.down", tone: .blue, size: PushMetrics.toastIcon)
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
+                    Text(AppUpdateWording.quitTitle(app?.name ?? "This app"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .pushWrap()
+                        .accessibilityAddTraits(.isHeader)
+                    Text(AppUpdateWording.quitDetail(app?.name ?? "the app"))
+                        .font(.system(size: 12)).pushSecondary().pushWrap()
+                }
+                Spacer(minLength: 4)
+                if !quitting {
+                    PanelCloseButton(label: "Dismiss app update") { ctx.exit(.dismiss) }
+                        .padding(.top, -10)
+                        .padding(.trailing, -10)
+                }
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · No app will quit and nothing will be updated.", symbol: "eye", tone: .blue)
+            }
+            if let app {
+                if quitting && !stillOpen {
+                    // Same row as the progress view: "Quitting…" until the app has quit.
+                    AppProgressRowView(row: AppProgressRow(id: app.id, name: app.name, from: app.installed, to: app.target, state: .quitting, percent: nil, message: nil),
+                                       icon: InstalledAppIconLoader.icon(for: app), tint: accent)
+                } else {
+                    AppUpdateRow(app: app, tint: accent)
+                }
+            }
+            if stillOpen {
+                NoticeLine(text: AppUpdateWording.quitTimedOut(app?.name ?? "The app"), symbol: "exclamationmark.triangle.fill", tone: .amber)
+                HStack(spacing: 10) {
+                    Button("OK") { ctx.exit(.quitTimedOut) }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
+            } else if quitting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Asking \(app?.name ?? "the app") to quit… save any open work if it asks.")
+                        .font(.system(size: 12)).pushSecondary().pushWrap()
+                }
+            } else {
+                Text("Save your work first. PUSH never force-quits apps.")
+                    .font(.system(size: 12)).pushSecondary().pushWrap()
+                HStack(spacing: 10) {
+                    Button("In 5 minutes") { ctx.exit(.remindSoon) }.buttonStyle(PushToastSecondaryStyle())
+                    Button("Quit & update") { quitAndUpdate() }.buttonStyle(PushToastPrimaryStyle(color: accent))
+                }
+            }
+        }
+        .onReceive(tick) { _ in
+            guard quitting, !stillOpen else { return }
+            waited += 0.5
+            if runningCopies().isEmpty { quitting = false; ctx.handOff(.quitAndUpdate); return }
+            if waited >= AppUpdatePromptPolicy.quitWaitSeconds { stillOpen = true }
+        }
+    }
+}
+
+/// Notification-style toast after an update finished. Closes by itself.
+struct AppUpdatedToastCard: View {
+    @EnvironmentObject var ctx: UIContext
+    let quiet: Bool
+    @State private var secondsLeft = 12
+    @State private var hovering = false
+    @State private var closed = false
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private var title: String {
+        if ctx.appUpdates.count == 1, let only = ctx.appUpdates.first { return AppUpdateWording.doneTitle(only.name, only.target) }
+        return "\(ctx.appUpdates.count) apps updated"
+    }
+    var body: some View {
+        ToastCard(width: CGFloat(min(700, max(300, ctx.config.toast.width))),
+                  cornerRadius: 16,
+                  surface: ctx.panelSurface,
+                  accessibilityName: "Application updated") {
+            HStack(alignment: .top, spacing: 12) {
+                if ctx.appUpdates.count == 1, let only = ctx.appUpdates.first {
+                    InstalledAppIcon(notice: only, size: PushMetrics.toastIcon, badge: .plain)
+                } else {
+                    IconTile(symbol: "checkmark", tone: .green, size: PushMetrics.toastIcon)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ToastSourceLine(appName: PushBrand.appName(ctx.config))
+                    Text(title).font(.system(size: 14, weight: .semibold)).pushWrap()
+                        .accessibilityAddTraits(.isHeader)
+                    if ctx.appUpdates.count > 1 {
+                        ForEach(ctx.appUpdates) { app in
+                            Text(AppUpdateWording.doneTitle(app.name, app.target)).font(.system(size: 12)).pushSecondary().lineLimit(1)
+                        }
+                    }
+                    if quiet {
+                        Text(AppUpdateWording.doneQuietDetail).font(.system(size: 12)).pushSecondary()
+                    }
+                }
+                Spacer(minLength: 4)
+                PanelCloseButton(label: "Dismiss") { closed = true; ctx.exit(.dismiss) }
+                    .padding(.top, -10)
+                    .padding(.trailing, -10)
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · Sample versions. Nothing was updated.", symbol: "eye", tone: .blue)
+            }
+        }
+        .onHover { hovering = $0 }
+        .onReceive(tick) { _ in
+            guard !closed, !hovering else { return }
+            if secondsLeft > 0 { secondsLeft -= 1 }
+            if secondsLeft == 0 { closed = true; ctx.exit(.toastTimeout, automatic: true) }
+        }
     }
 }
 
@@ -1230,41 +1320,42 @@ struct EntraRegistrationView: View {
     private var notice: EntraNotice { ctx.entraNotice }
     private var supportURL: URL? { supportContactURL(email:ctx.config.ui.itContactEmail,website:ctx.config.ui.helpURL) }
     var body: some View {
-        PopupCard(width:CGFloat(ctx.config.ui.popupWidth)) {
-            HStack(spacing:14) {
-                AppIconView(config:ctx.config,size:48)
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Microsoft Entra Registration").font(.system(size:17,weight:.bold))
-                    Text(notice.heading).font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength:0)
-                Button { ctx.exit(.dismiss) } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("Close registration reminder")
-            }.padding(22)
-            PushDivider()
-            VStack(alignment:.leading,spacing:18) {
-                if ctx.isManualTest { Text("PREVIEW · Self Service will not open. No registration or inventory changes.").font(.caption).foregroundStyle(.secondary) }
-                Label("Register this Mac with your organization",systemImage:"person.crop.circle.badge.checkmark").font(.headline)
-                Text(notice.message).font(.system(size:14)).fixedSize(horizontal:false,vertical:true)
-                HStack {
-                    Label("Reminder stage \(notice.stage) of 4",systemImage:"bell.badge").font(.caption)
-                    Spacer()
-                    Text("Later selected \(notice.laterCount) times").font(.caption).foregroundStyle(.secondary)
-                }.padding(12).background(ctx.config.accentColor.opacity(0.07)).clipShape(RoundedRectangle(cornerRadius:10))
-                Text("Register Now opens the registration policy in Self Service. Follow the instructions there; PUSH does not collect your password.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }.padding(22)
-            PushDivider()
-            HStack(spacing:10) {
-                Button("Later") { ctx.exit(.defer_) }.buttonStyle(PushSecondaryButtonStyle())
+        PushPanel(width: ctx.panelWidth, surface: ctx.panelSurface,
+                  showTrafficLights: true, accessibilityName: "Microsoft Entra Registration") {
+            HStack(alignment: .top, spacing: 0) {
+                PanelHeader(config: ctx.config, title: notice.heading,
+                            symbol: "megaphone.fill", tone: .violet)
+                PanelCloseButton(label: "Close registration reminder") { ctx.exit(.dismiss) }
+                    .padding(.top, -10)
+                    .padding(.trailing, -10)
+            }
+            ChipRow {
+                Chip(text: "Microsoft Entra Registration", symbol: "person.crop.circle.badge.checkmark", tone: .violet)
+                Chip(text: "Reminder stage \(notice.stage) of 4", symbol: "bell.badge", tone: notice.stage >= 3 ? PushTone.amber : nil)
+            }
+            if ctx.isManualTest {
+                NoticeLine(text: "PREVIEW · Self Service will not open. No registration or inventory changes.", symbol: "eye", tone: .blue)
+            }
+            Text("Register this Mac with your organization")
+                .font(.system(size: 15, weight: .semibold))
+                .pushWrap()
+            Text(notice.message).font(.system(size: 14)).pushWrap()
+            Text("Later selected \(notice.laterCount) times").font(.system(size: 12)).pushSecondary()
+            Text("Register Now opens the registration policy in Self Service. Follow the instructions there; PUSH does not collect your password.")
+                .font(.system(size: 12)).pushSecondary().pushWrap()
+            ButtonBar {
+                Button("Later") { ctx.exit(.defer_) }.buttonStyle(SecondaryButtonStyle())
                 if let supportURL {
                     Button("Contact IT") {
                         if ctx.isPreview || ctx.isManualTest { ctx.exit(.contactSupport) }
                         else if NSWorkspace.shared.open(supportURL) { ctx.exit(.contactSupport) }
                         else { supportError = true }
-                    }.buttonStyle(PushSecondaryButtonStyle())
+                    }.buttonStyle(SecondaryButtonStyle())
                 }
-                Spacer(minLength:0)
-                Button("Register Now") { ctx.exit(.install) }.buttonStyle(PushPrimaryButtonStyle(color:ctx.config.accentColor))
-            }.padding(20)
+            } trailing: {
+                Button("Register Now") { ctx.exit(.install) }
+                    .buttonStyle(PrimaryButtonStyle(color: ctx.config.pushPrimary))
+            }
         }
         .alert("Could not open IT contact",isPresented:$supportError) { Button("OK",role:.cancel) {} } message: { Text("Please contact your organization's IT team directly.") }
     }
