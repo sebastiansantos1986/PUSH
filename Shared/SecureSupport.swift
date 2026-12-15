@@ -512,7 +512,7 @@ enum AppUpdateWording {
     }
     static let openLabel = "Open — quit to update"
     static func quitTitle(_ name: String) -> String { name + " needs to close to update" }
-    static func quitDetail(_ name: String) -> String { "Your work and tabs reopen · PUSH reopens " + name + " when the update is done" }
+    static func quitDetail(_ name: String) -> String { "Takes a few minutes · " + name + " reopens when it's done" }
     static func doneTitle(_ name: String, _ version: String) -> String { name + " updated to " + version }
     static let doneQuietDetail = "Ready next time you open it"
     static let latestUnknown = "Latest version unknown until download"
