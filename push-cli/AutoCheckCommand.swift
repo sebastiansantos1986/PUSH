@@ -85,6 +85,16 @@ struct AutoCheckCommand {
                RetryPolicy.same(oldState.installTargetVersion ?? "",config.update.targetVersion),!versionGTE(current,config.update.targetVersion) {
                 InstallRecoveryStore.failure(config:config,message:"The Mac restarted but did not reach the required macOS version. The update needs another installation attempt.")
             }
+            // The 24-hour release must be visible to admins, not only in push.log.
+            if recovery == CLIDeferralState.stalePendingReleaseMessage {
+                cliLog("[Install] " + recovery)
+                if !checkOnly && config.isPastDeadline && config.update.deadlineRecoveryEnabled && !config.debug.dryRun {
+                    InstallRecoveryStore.failure(config:config,message:recovery)
+                } else {
+                    RuntimeHealthScope.note(recovery,error:true)
+                    NotificationHistory.record(state:"macOS",outcome:"failed",reason:recovery)
+                }
+            }
             if !checkOnly && health.installCompleted && !oldState.installCompleted {
                 if oldState.installOrigin != "selfService" {NotificationManager(config:config).notifyInstallComplete(version:current,previousVersion:oldState.lastSeenVersion)}
                 // Same rule as the EA report: only a root-protected jamf binary runs as root.

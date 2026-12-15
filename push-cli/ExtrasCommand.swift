@@ -33,7 +33,7 @@ struct InstallExtrasCommand {
         // Find available non-system updates
         cliPrint("Checking softwareupdate for non-system updates…")
         let (listOut, _) = runDirect("/usr/sbin/softwareupdate", ["--list"])
-        let labels = parseNonSystemLabels(output: listOut)
+        let labels = Self.parseNonSystemLabels(output: listOut)
 
         if labels.isEmpty {
             cliSuccess("No non-system updates found.")
@@ -66,23 +66,10 @@ struct InstallExtrasCommand {
         cliSuccess("Non-system update workflow complete.")
     }
 
-    private func parseNonSystemLabels(output: String) -> [String] {
-        var labels: [String] = []
-        var current = ""
-        for line in output.components(separatedBy: "\n") {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("* Label:") {
-                current = t.replacingOccurrences(of: "* Label:", with: "").trimmingCharacters(in: .whitespaces)
-            } else if t.contains("Action: restart") {
-                // This is a system update — skip
-                current = ""
-            } else if t.contains("MobileSoftwareUpdate") || t.lowercased().contains("safari") {
-                // Non-restart update
-                if !current.isEmpty { labels.append(current); current = "" }
-            }
-        }
-        // Also catch anything labelled without Action: restart
-        return labels
+    /// Same parser as the background installs: excludes restart, shutdown, halt
+    /// and macOS items, and drops labels that start with "-" (never an option).
+    static func parseNonSystemLabels(output: String) -> [String] {
+        quietInstallableLabels(output)
     }
 }
 

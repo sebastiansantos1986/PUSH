@@ -129,9 +129,29 @@ func loadConfig() throws -> CLIConfig {
 }
 
 func unprotectedConfigRefusal(_ path: String) -> String {
-    "Refusing to load \(path) as root: the configuration must be a regular file (not a link) owned by root, "
-    + "not group- or world-writable, in folders only root can modify. Fix it with: "
-    + "sudo chown root:wheel <file> && sudo chmod 644 <file>"
+    var message = "Refusing to load \(path) as root: the configuration must be a regular file (not a link) owned by root, "
+        + "not group- or world-writable, in folders only root can modify. Fix it with: "
+        + "sudo chown root:wheel \(shellArgument(path)) && sudo chmod 644 \(shellArgument(path))"
+    if let folder = firstUnprotectedFolder(above: path) {
+        message += ". The folder \(folder) is not root-owned or is group/world-writable; fix it with: "
+            + "sudo chown root:wheel \(shellArgument(folder)) && sudo chmod go-w \(shellArgument(folder))"
+    }
+    return message
+}
+
+/// The nearest folder above `path` that is not root-owned, is group/world-
+/// writable or cannot be inspected; nil when every folder up to / is protected.
+/// A root-owned link is followed only as far as lstat sees it (like
+/// selfServiceProtectedPath), so /var -> /private/var passes.
+func firstUnprotectedFolder(above path: String) -> String? {
+    guard path.hasPrefix("/") else { return nil }
+    var url = URL(fileURLWithPath: path).deletingLastPathComponent()
+    while true {
+        var info = stat()
+        if lstat(url.path, &info) != 0 || info.st_uid != 0 || info.st_mode & 0o022 != 0 { return url.path }
+        if url.path == "/" { return nil }
+        url.deleteLastPathComponent()
+    }
 }
 
 private var reportedConfigMessages = Set<String>()

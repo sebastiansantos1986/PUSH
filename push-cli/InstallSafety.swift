@@ -165,6 +165,7 @@ extension CLIDeferralState {
     /// softwareupdate --restart). The same boot still running a day later means
     /// the restart never happened.
     static let stalePendingInstallSeconds: TimeInterval = 24 * 3600
+    static let stalePendingReleaseMessage = "A staged installation did not restart within 24 hours and no installer is active; reminders and retries resume."
     mutating func recoverInstallation(running: String, boot: Double?, target: String, active: Bool?, now: Date = Date()) -> String? {
         guard installStarted, active == false else { return nil }
         let intended = installTargetVersion ?? target
@@ -191,10 +192,13 @@ extension CLIDeferralState {
         }
         // Without this, a staging that never restarted kept "awaiting reboot
         // verification" forever: no reminders, no enforcement, no retry.
-        if let started = installStartedAt, now.timeIntervalSince(started) >= Self.stalePendingInstallSeconds, !ownerAlive,
+        // A start time more than a day in the future cannot be measured against
+        // (clock reset or damaged state); treat it like an expired one. Smaller
+        // forward skews keep waiting.
+        if let started = installStartedAt, abs(now.timeIntervalSince(started)) >= Self.stalePendingInstallSeconds, !ownerAlive,
            let previous = installBootTimestamp, let boot, abs(boot - previous) <= 1 {
             failInstallation()
-            lastRecoveryMessage = "A staged installation did not restart within 24 hours and no installer is active; reminders and retries resume."
+            lastRecoveryMessage = Self.stalePendingReleaseMessage
             return lastRecoveryMessage
         }
         return nil

@@ -55,3 +55,112 @@ func runDryRunGateChecks(_ check: (Bool, String) -> Void) {
     let setPreview = DryRunGate.preview(command: "config", rest: ["set", "update.maxDeferrals", "3", "--dry-run"]) ?? ""
     check(setPreview.contains("update.maxDeferrals"), "config set --dry-run names the key it would change")
 }
+
+func runConfigProtectionChecks(scratch: URL, _ check: (Bool, String) -> Void) {
+    let fm = FileManager.default
+    let folder = scratch.appendingPathComponent("config-protection-" + UUID().uuidString)
+    let created = (try? fm.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])) != nil
+    check(created, "config protection scratch folder created")
+    let file = folder.appendingPathComponent("config.yaml")
+    let wrote = (try? Data("update:\n  targetVersion: \"26.1\"\n".utf8).write(to: file)) != nil
+    check(wrote, "config protection fixture written")
+    let link = folder.appendingPathComponent("linked.yaml")
+    let linked = (try? fm.createSymbolicLink(at: link, withDestinationURL: file)) != nil
+    check(linked, "config protection symlink fixture created")
+    let isRoot = getuid() == 0
+    if isRoot {
+        // Root-only: build a root-owned file in a root-owned folder, then break one property at a time.
+        _ = try? fm.setAttributes([.ownerAccountID: 0, .groupOwnerAccountID: 0, .posixPermissions: 0o755], ofItemAtPath: folder.path)
+        _ = try? fm.setAttributes([.ownerAccountID: 0, .groupOwnerAccountID: 0, .posixPermissions: 0o644], ofItemAtPath: file.path)
+        if firstUnprotectedFolder(above: file.path) == nil {
+            check(protectedRootFile(file.path), "a root:wheel 0644 config in root-only folders loads as root")
+        } else {
+            print("SKIP: the scratch folder's parents are not root-protected; positive root config case not exercised")
+        }
+        _ = try? fm.setAttributes([.posixPermissions: 0o664], ofItemAtPath: file.path)
+        check(!protectedRootFile(file.path), "a group-writable config is refused as root")
+        _ = try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        check(!protectedRootFile(link.path), "a symlinked config is refused as root even when its target is protected")
+        _ = try? fm.setAttributes([.ownerAccountID: 4294967294], ofItemAtPath: folder.path)
+        check(!protectedRootFile(file.path), "a root-owned config inside a non-root-owned folder is refused")
+        let refusal = unprotectedConfigRefusal(file.path)
+        check(refusal.contains(folder.path) && refusal.contains("chmod go-w"), "the refusal hint names the unprotected parent folder")
+        _ = try? fm.setAttributes([.ownerAccountID: 0], ofItemAtPath: folder.path)
+    } else {
+        print("SKIP: root-owned config cases need root; checking that a user-owned config is refused")
+        check(!protectedRootFile(file.path), "a user-owned config is never treated as root-protected")
+        _ = try? fm.setAttributes([.posixPermissions: 0o664], ofItemAtPath: file.path)
+        check(!protectedRootFile(file.path), "a group-writable config is refused")
+        check(!protectedRootFile(link.path), "a symlinked config is refused")
+        check(firstUnprotectedFolder(above: file.path) == folder.path, "the first unprotected folder above a config is found")
+        let refusal = unprotectedConfigRefusal(file.path)
+        check(refusal.contains(folder.path) && refusal.contains("chmod go-w") && refusal.contains("chmod 644"),
+              "the refusal hint names both the file fix and the user-owned parent folder")
+    }
+    check(firstUnprotectedFolder(above: "relative/config.yaml") == nil, "relative paths are not inspected")
+    try? fm.removeItem(at: folder)
+}
+
+func runStuckInstallReleaseChecks(_ check: (Bool, String) -> Void) {
+    func staged() -> CLIDeferralState {
+        var state = CLIDeferralState()
+        state.beginInstallation(target: "26.2", running: "26.1", boot: 100)
+        return state
+    }
+    let day: TimeInterval = 24 * 3600
+
+    var released = staged()
+    released.installOwnerPID = nil
+    let start = released.installStartedAt ?? Date()
+    let message = released.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: start.addingTimeInterval(day + 3600))
+    check(message == CLIDeferralState.stalePendingReleaseMessage && !released.installStarted, "24-hour release uses the recorded message that auto-check turns into an admin-visible record")
+
+    var owned = staged()
+    owned.installOwnerPID = getpid()
+    let ownedStart = owned.installStartedAt ?? Date()
+    let ownedResult = owned.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: ownedStart.addingTimeInterval(day + 3600))
+    check(ownedResult == nil && owned.installStarted, "a staged installation whose owner process is still alive is never released")
+
+    var rebooted = staged()
+    rebooted.installOwnerPID = nil
+    let rebootStart = rebooted.installStartedAt ?? Date()
+    let rebootResult = rebooted.recoverInstallation(running: "26.1", boot: 900, target: "26.2", active: false, now: rebootStart.addingTimeInterval(day + 3600))
+    check(rebootResult != nil && rebootResult != CLIDeferralState.stalePendingReleaseMessage && !rebooted.installStarted,
+          "a changed boot is handled as a restart that missed the target, not as a 24-hour release")
+
+    var unknownBoot = staged()
+    unknownBoot.installOwnerPID = nil
+    let unknownStart = unknownBoot.installStartedAt ?? Date()
+    let unknownResult = unknownBoot.recoverInstallation(running: "26.1", boot: nil, target: "26.2", active: false, now: unknownStart.addingTimeInterval(day + 3600))
+    check(unknownResult == nil && unknownBoot.installStarted, "an unreadable boot time never releases a staged installation")
+
+    var slightlyFuture = staged()
+    slightlyFuture.installOwnerPID = nil
+    let now = Date()
+    slightlyFuture.installStartedAt = now.addingTimeInterval(2 * 3600)
+    let slightResult = slightlyFuture.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: now)
+    check(slightResult == nil && slightlyFuture.installStarted, "a start time slightly in the future (clock skew) keeps waiting")
+
+    var farFuture = staged()
+    farFuture.installOwnerPID = nil
+    farFuture.installStartedAt = now.addingTimeInterval(3 * day)
+    let farResult = farFuture.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: now)
+    check(farResult == CLIDeferralState.stalePendingReleaseMessage && !farFuture.installStarted,
+          "a start time more than a day in the future cannot pin a staged installation forever")
+
+    let listing = """
+    Software Update found the following new or updated software:
+    * Label: Safari18.2-18.2
+    \tTitle: Safari, Version: 18.2, Size: 140000KiB, Recommended: YES,
+    * Label: -fixture-option
+    \tTitle: Odd item, Version: 1, Size: 1KiB,
+    * Label: Firmware-1.0
+    \tTitle: Firmware, Version: 1.0, Size: 1KiB, Action: halt,
+    * Label: macOS Tahoe 26.2-25C56
+    \tTitle: macOS Tahoe 26.2, Version: 26.2, Size: 3000000KiB, Action: restart,
+    * Label: XProtectPlistConfigData-5000
+    \tTitle: XProtectPlistConfigData, Version: 5000, Size: 1KiB,
+    """
+    check(InstallExtrasCommand.parseNonSystemLabels(output: listing) == ["Safari18.2-18.2", "XProtectPlistConfigData-5000"],
+          "install-extras uses the shared parser: no restart/shutdown/halt/macOS items or option-like labels")
+}
