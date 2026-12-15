@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+  <dict>
+    <key>Application ID</key><string>MSWD2019</string>
+    <key>Baseline Version</key><string>16.115.26101328</string>
+    <key>Title</key><string>Acme Writer Update 16.115.3 (26112915)</string>
+    <key>Update Version</key><string>16.115.26112915</string>
+    <key>Minimum OS</key><string>14.0</string>
+    <key>Location</key><string>https://downloads.acme.example/writer/16.115.26101328_to_16.115.26112915_Delta.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>MSWD2019</string>
+    <key>Title</key><string>Acme Writer Update 16.116 (26120101)</string>
+    <key>Update Version</key><string>16.116.26120101</string>
+    <key>Minimum OS</key><string>27.0</string>
+    <key>Location</key><string>https://downloads.acme.example/writer/16.116_Updater.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>MSWD2019</string>
+    <key>Title</key><string>Acme Writer Update 16.114 (26102720)</string>
+    <key>Update Version</key><string>16.114.26102720</string>
+    <key>Location</key><string>https://downloads.acme.example/writer/16.114_Updater.pkg</string>
+  </dict>
+</array>
+</plist>

@@ -10,7 +10,7 @@ Examples in this guide use the fictitious company Acme and the reserved `acme.ex
 
 1. **Finds installed apps.** Each catalog entry names the app's bundle ID and its path in `/Applications`. App Store copies are left to the App Store.
 2. **Looks up the latest release** from the entry's source (version feed, Sparkle appcast, GitHub release, or a "latest" download URL).
-3. **Downloads, verifies and installs** approved apps that are closed, or asks the user to close them with the usual PUSH app prompt.
+3. **Asks the user first, then downloads, verifies and installs** approved apps that are closed. An open app is never force-quit: the user can quit it from the PUSH prompt ("Quit & update") or later.
 4. **Reports** on every app it knows about, in `push-cli apps report` and in a JSON file the PUSH app can show.
 5. **Discovers** installed apps that are not in the catalog but update themselves with Sparkle. It proposes an entry for each one and reports it. It patches them only if you allow it.
 
@@ -22,7 +22,7 @@ Settings are in the `apps:` section of `/Library/Management/PUSH/config.yaml`:
 apps:
   enabled: true            # master switch for reminders and installs
   approved: "all"          # "all" = every verified catalog entry, or a list: "google-chrome,slack,zoom"
-  autoUpdateClosed: true   # scheduled runs update apps that are closed
+  autoUpdateClosed: false  # true = scheduled runs update closed apps quietly, then tell the user with a toast
   notifyHourly: true       # remind users to close apps that need an update
   graceDays: 7             # deadline shown in the reminder
   discoverSparkle: true    # report Sparkle apps that are not in the catalog
@@ -47,10 +47,41 @@ An older config that still contains `installomatorPath` loads normally; the key 
 | `push-cli apps catalog validate` | Check the catalog files for mistakes | No |
 | `push-cli apps catalog teams` | Compare catalog Team IDs with the apps installed on this Mac | No |
 | `push-cli apps notify` | Show the app reminder now | Yes |
-| `push-cli apps update <id>` / `update all` | Update approved apps that are closed, now | Yes |
-| `push-cli apps preview` | Safe preview of the reminder | No |
+| `push-cli apps update <id>` / `update all` | Ask the logged-in user, then update the approved apps they agreed to | Yes |
+| `push-cli apps update <id> --no-prompt` | Update without asking the user (prints that the user was not asked) | Yes |
+| `push-cli apps preview [prompt\|quit\|done\|doneQuiet]` | Safe preview of the prompt, the single-app quit prompt or the completion toasts | No |
 
 Add `--dry-run` to any of these to see what would happen without doing it.
+
+## Asking the user before updating
+
+PUSH never installs an app update the user did not see coming.
+
+- **`apps update <id|all>`** – when someone is logged in, PUSH first shows them the app-updates prompt listing exactly the apps about to update. It installs only after they press the update button. **Later** installs nothing, and the command prints that the user deferred. More than three apps are asked about in prompts of at most three; after a Later, the remaining apps are not asked about in that run.
+- **`--no-prompt`** – for an administrator who explicitly wants a silent run. The command prints `--no-prompt: the logged-in user was NOT asked before these updates.` and a completion toast still appears afterwards.
+- **Nobody logged in** – there is no one to warn, so closed apps are updated and the command says so.
+- **Open apps** – PUSH never force-quits an app. In the prompt, open apps are marked **Open — quit to update** and the button stays **Update Closed Apps** (it becomes **Update Now** / **Update Apps** when every listed app is closed, and is hidden when every listed app is open). On the command line PUSH prints `CodeRunner is open — quit it and run this again (PUSH never force-quits apps)`.
+- **One open app** – when exactly one approved app has an update and it is open, the user sees `<App> needs to close to update` with **In 5 minutes** and **Quit & update**. Quit & update asks the app to quit the normal way (like choosing Quit in its menu: `NSRunningApplication.terminate`, never a force quit) and waits up to 30 seconds. If the app quits, PUSH updates it and reopens it. If it does not (for example because it is asking to save), PUSH leaves it open, installs nothing and reports that. **In 5 minutes** asks again five minutes later on a manual run (at most three times), or at the first scheduled check after five minutes.
+- **Completion toast** – after an update the user asked for, a toast says `CodeRunner updated to 4.6`.
+- **Quiet updates** – with `apps.autoUpdateClosed: true` (default `false`), *scheduled* runs update approved apps that are closed without a prompt and then show a toast: `Zoom updated to 6.4.0 · Ready next time you open it`. Manual `apps update` always asks.
+
+`apps update` ends with one summary line, for example `Summary: 1 updated · 0 deferred · 1 open · 0 failed`.
+
+### Prompt exit codes
+
+`push-ui --state appUpdates` returns these codes through the attempt-bound result receipt (receipts accept 0–10 and 99):
+
+| Code | Meaning |
+|---|---|
+| 0 | Update Closed Apps / Update Now / Update Apps |
+| 1 | Later |
+| 2 | Closed or dismissed |
+| 5 | Completion toast closed by itself |
+| 8 | Quit & update; the app quit |
+| 9 | In 5 minutes |
+| 10 | Quit & update; the app did not quit within 30 seconds and was left open |
+
+Only 0 and 8 can lead to an install, and push-cli checks again that the app is closed before it installs.
 
 ## The catalog
 
@@ -123,8 +154,8 @@ The format is versioned JSON:
 
 Every built-in entry has a `notes` field that says what is still open.
 
-- **Unverified (report only)** – PUSH has not yet confirmed the Team ID against a signed copy: notion, vivaldi, arc, box-drive, whatsapp, telegram, anydesk, lastpass, keeper, rectangle, obsidian, chatgpt, grammarly, loom, miro, libreoffice, wireshark, tunnelblick, sourcetree, dbeaver, evernote, audacity, inkscape, blender, cursor, ringcentral, the-unarchiver. To verify one, run `push-cli apps catalog teams` on a Mac that has the app, then override the entry in your local catalog with `"verified": true`.
-- **No download source yet** – these are reported but not patched until a source is added: microsoft-defender, company-portal, opera, adobe-acrobat-reader, sublime-text, intellij-idea, pycharm, android-studio, signal, citrix-workspace, teamviewer, bitwarden. Most unverified entries also have no source yet.
+- **Unverified (report only)** – PUSH has not yet confirmed the Team ID against a signed copy, or has not reviewed the source: notion, vivaldi, arc, box-drive, whatsapp, telegram, anydesk, lastpass, keeper, rectangle, obsidian, chatgpt, openai-codex (Team ID confirmed; source not reviewed), grammarly, loom, miro, libreoffice, wireshark, tunnelblick, sourcetree, dbeaver, evernote, audacity, inkscape, blender, ringcentral, the-unarchiver. To verify one, run `push-cli apps catalog teams` on a Mac that has the app, then override the entry in your local catalog with `"verified": true`.
+- **No download source yet** – these are reported but not patched until a source is added: microsoft-defender, company-portal, opera, adobe-acrobat-reader, sublime-text, intellij-idea, pycharm, android-studio, signal, citrix-workspace, teamviewer, bitwarden, cursor (Team ID verified). Most unverified entries also have no source yet.
 
 A wrong Team ID can never install anything: it fails safely. PUSH sees a mismatch, skips the app and reports why.
 
@@ -156,9 +187,27 @@ After every check or update, PUSH writes `/Library/Management/PUSH/apps-report.j
 |---|---|
 | `id`, `name`, `bundleID`, `origin` | Which entry it is. `origin` is `catalog` or `discovered`. |
 | `installedVersion`, `latestVersion` | `latestVersion` is empty when the source only reveals the version after downloading. |
-| `status` | `up-to-date`, `update-ready`, `updating`, `failed`, `skipped-unverified`, `report-only`, `skipped` or `not-installed` |
+| `status` | `up-to-date`, `update-ready`, `latest-unknown`, `updating`, `failed`, `skipped-unverified`, `report-only`, `skipped` or `not-installed` |
 | `lastAttempt`, `lastSuccess` | ISO 8601 times. |
 | `error`, `detail` | Plain-language reason, for example a Team ID mismatch. |
+
+`latest-unknown` (shown as **Can't tell yet**, detail *Latest version unknown until download*) means the source only offers a "latest download" with no version, so PUSH cannot say whether the installed app is current without downloading it. Approved apps in this state can still be offered; the downloaded file's version is checked before anything is installed, and a download that is not newer is recorded as up to date.
+
+### Version lookups
+
+Where a vendor publishes an official version document, the catalog entry has a `versionFeed` so the report shows the real latest version without a download. The downloaded file's own version is still verified before installing. Lookups are HTTPS only (redirects too), size-capped at 2 MB and parsed defensively; a lookup that fails leaves the version unknown.
+
+| `versionFeedFormat` | Source | Used by |
+|---|---|---|
+| `chromeVersionHistory`, `mozillaProductDetails`, `vscodeReleases` | Google, Mozilla and Microsoft release JSON | google-chrome, firefox, vscode |
+| `edgeProducts` | `https://edgeupdates.microsoft.com/api/products` (Stable, MacOS) | microsoft-edge |
+| `microsoftAutoUpdate` | Microsoft AutoUpdate production channel on `officecdnmac.microsoft.com` (`…/MacAutoupdate/0409<AppID>.xml`). The newest "Update Version" this macOS can run wins; the marketing version comes from its title | microsoft-word, -excel, -powerpoint, -outlook, -onenote |
+
+Not yet covered (shown as Can't tell yet): Microsoft Teams, OneDrive, Zoom, GitHub Desktop, Slack, Dropbox and other "latest download" sources. GitHub Desktop's `central.github.com/…/latest/darwin-arm64` URL redirects to the download itself rather than returning a version document, and no official, stable version endpoint was confirmed for Zoom, Teams or OneDrive.
+
+### Entries that share an install path
+
+Two catalog entries may name the same path with different bundle IDs. Newer ChatGPT builds (merged with Codex) install as `/Applications/ChatGPT.app` with the bundle ID `com.openai.codex`, while older ones use `com.openai.chat`. PUSH uses the entry whose bundle ID matches the installed app (`openai-codex` or `chatgpt`) and reports the other as not installed instead of "Skipped — mismatch". Bundle IDs must still be unique in the catalog.
 
 `push-cli apps report` shows the same data as a table. Apps that need attention are listed first. The status names are stable, so dashboards and future Remediate work can rely on them. The PUSH app reads the file with `AppPatchReport.load()` (in `Shared/AppPatchPolicy.swift`).
 
@@ -168,7 +217,7 @@ PUSH checks all of the following, in this order. If any check fails, it stops, l
 
 1. **Policy:** the entry is valid and verified (or discovered with `autoPatchDiscovered`), the app is approved, `apps.enabled` is on, the config is not in dry-run mode, and no macOS installation is in progress. PUSH reads the live config again just before installing.
 2. **Installed copy:** it is a real folder (not a link), it is not an App Store copy, its bundle ID matches, and it is signed by the catalog's Team ID.
-3. **App is closed:** none of the blocking processes are running. If PUSH cannot tell, it treats the app as open. PUSH never quits or kills an app. It asks the user with the app reminder ("Update Closed Apps") and tries again later.
+3. **App is closed:** none of the blocking processes are running. If PUSH cannot tell, it treats the app as open. PUSH never force-quits or kills an app. It asks the user with the app reminder ("Update Closed Apps"), or, for a single open app, offers "Quit & update", which asks the app to quit normally and waits up to 30 seconds. Otherwise it tries again later.
 4. **Transport:** HTTPS only, including every redirect. URLs with embedded credentials are refused. There are no cookies and no cache.
 5. **Size and time:** the download is cancelled once it passes the size cap, and it must finish within the time limit.
 6. **Integrity:** SHA-256 when the catalog provides one, and Sparkle EdDSA when a key is known.

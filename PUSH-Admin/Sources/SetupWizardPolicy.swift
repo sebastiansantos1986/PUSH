@@ -177,7 +177,7 @@ extension ConfigDocument {
         if setupFlag("apps.enabled") {
             add("appEngine","PUSH installs approved apps itself","Approved catalog apps are downloaded from their vendor over HTTPS and installed only after their code signature, Team ID and Gatekeeper assessment pass. Nothing else needs to be deployed.",.information)
             if setupFlag("apps.autoPatchDiscovered") {add("discovered","Discovered apps can be updated","Self-updating apps outside the catalog are patched too, not only reported. Review them in the app report first.",.attention)}
-            if setupFlag("apps.autoUpdateClosed") {add("closed","Automatic closed-app updates selected","Approved closed apps can update after live activation, even before their deadline. Open apps are left running.",.attention)}
+            if setupFlag("apps.autoUpdateClosed") {add("closed","Quiet closed-app updates selected","Approved closed apps update quietly during scheduled checks after live activation, even before their deadline, and the user gets a toast afterwards. Open apps are left running.",.attention)}
         }
         if setupFlag("entra.enabled") {add("registration","Registration setup requires an enrolled pilot","Verify the configured policy ID and legacy Jamf Self Service/Company Portal setup. Local evidence does not establish cloud compliance.",.information)}
         return result

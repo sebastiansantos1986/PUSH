@@ -38,7 +38,7 @@ let configGroups: [ConfigGroup] = [
     .init(id:"apps", title:"App updates", subtitle:"Approve installed apps explicitly. Open apps and App Store copies are left alone.", icon:"square.stack.3d.up", fields:[
         .init("apps.enabled","Enable approved app management",.boolean,"false"),
         .init("apps.approved","Approved catalog apps",.text,"","Choose apps from the PUSH app catalog in App Updates, or approve every verified catalog app."),
-        .init("apps.autoUpdateClosed","Automatically update closed approved apps",.boolean,"false"),
+        .init("apps.autoUpdateClosed","Update closed apps quietly, then tell the user",.boolean,"false","Scheduled checks only. Approved apps that are closed update without a prompt; each update is followed by a toast such as \"Zoom updated to 6.4.0 · Ready next time you open it\". Off: users are always asked first."),
         .init("apps.notifyHourly","Hourly grouped app reminders",.boolean,"true"),
         .init("apps.graceDays","App deadline · days from detection",.number(1...365),"7"),
         .init("apps.deadline","All-app deadline override · ISO 8601"),

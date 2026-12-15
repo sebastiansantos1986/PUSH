@@ -1,0 +1,9 @@
+[
+  {"Product":"Beta","Releases":[
+    {"ReleaseId":9001,"Platform":"MacOS","Architecture":"universal","CVEs":[],"ProductVersion":"999.0.1.2","Artifacts":[],"PublishedTime":"2026-11-30T19:00:00"}]},
+  {"Product":"Stable","Releases":[
+    {"ReleaseId":9002,"Platform":"Windows","Architecture":"x64","CVEs":[],"ProductVersion":"200.0.0.1","Artifacts":[],"PublishedTime":"2026-11-30T19:00:00"},
+    {"ReleaseId":9003,"Platform":"MacOS","Architecture":"universal","CVEs":["CVE-0000-0001"],"SeverityLevel":"Critical","ProductVersion":"152.0.4191.53","Artifacts":[],"PublishedTime":"2026-11-29T19:19:00"},
+    {"ReleaseId":9004,"Platform":"MacOS","Architecture":"universal","CVEs":[],"ProductVersion":"152.0.4191.9","Artifacts":[],"PublishedTime":"2026-11-20T19:19:00"},
+    {"ReleaseId":9005,"Platform":"MacOS","Architecture":"universal","CVEs":[],"ProductVersion":"not-a-version!","Artifacts":[],"PublishedTime":"2026-11-20T19:19:00"}]}
+]

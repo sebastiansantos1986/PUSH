@@ -865,7 +865,7 @@ check(pipeOnly.1==0 && pipeOnly.0=="fixture-cache-value","credential readers kee
 
 // Popup launches use LaunchServices, while attempt-bound receipts preserve choices.
 let popupSession="push-ui-session-TEST"
-for code:Int32 in [0,1,2,3,4,5,6,7,99] {
+for code:Int32 in [0,1,2,3,4,5,6,7,8,9,10,99] {
     let bytes=try JSONEncoder().encode(PopupResultReceipt(version:1,session:popupSession,code:code))
     check(PopupResultReceipt.decode(bytes,session:popupSession)==code,"popup receipt retains response \(code) without interpreting launch success as consent")
 }
@@ -1014,6 +1014,7 @@ runShellSafetyChecks { ok, name in check(ok, name) }
 runPlatformParsingChecks { ok, name in check(ok, name) }
 runReviewFollowUpChecks { ok, name in check(ok, name) }
 runAppPatchingChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures"), scratch: root) { ok, name in check(ok, name) }
+runAppPromptChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures")) { ok, name in check(ok, name) }
 runOSUpdateAuditChecks { ok, name in check(ok, name) }
 runDryRunGateChecks { ok, name in check(ok, name) }
 runConfigProtectionChecks(scratch: root) { ok, name in check(ok, name) }

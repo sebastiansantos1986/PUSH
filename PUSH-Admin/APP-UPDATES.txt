@@ -17,6 +17,13 @@ SAFE TERMINAL PREVIEW — NO APP UPDATES
 sudo /Library/Management/PUSH/push-cli apps preview
   Shows the grouped sample toast. Later, close, and Update Closed Apps only report
   the selected button. This command does not update an app.
+sudo /Library/Management/PUSH/push-cli apps preview quit
+  The single-app prompt ("<App> needs to close to update" · In 5 minutes / Quit & update).
+  In a preview no app quits.
+sudo /Library/Management/PUSH/push-cli apps preview done
+sudo /Library/Management/PUSH/push-cli apps preview doneQuiet
+  The completion toasts ("CodeRunner updated to 4.6", and the quiet-update form
+  "... · Ready next time you open it").
 
 WHAT IS INCLUDED
 The catalog (Packaging/resources/app-catalog.json, installed at
@@ -42,7 +49,10 @@ the command on the clipboard for you to run.
 SET UP ONCE
 1. Select the apps you want to manage in App Updates, or approve every verified app.
 2. Enable approved app management in the draft.
-3. Choose whether CLOSED approved apps may update automatically. This is OFF by default.
+3. Choose "Update closed apps quietly, then tell the user" (apps.autoUpdateClosed).
+   OFF by default: users are asked before every app update. ON: scheduled checks
+   update approved apps that are closed without a prompt, then show the user a toast
+   such as "Zoom updated to 6.4.0 · Ready next time you open it".
 4. Set grace days or deadline overrides. Hourly app reminders are enabled in the draft
    but run only after app management and monitoring are enabled.
 5. Review discovery and download limits: largest download (MB), download time limit
@@ -60,13 +70,21 @@ A single app toast groups pending approved updates. Later dismisses it until the
 hourly reminder, within working hours and meeting restrictions. It does not extend
 the update deadline or consume a macOS deferral. Close also starts no update.
 
+Users are warned before PUSH updates their apps. Open apps are marked
+"Open — quit to update" in the prompt. When exactly one approved app is pending and it
+is open, the user sees "<App> needs to close to update" with In 5 minutes and
+Quit & update. Quit & update asks the app to quit the normal way (never a force quit)
+and waits up to 30 seconds; if it quits, PUSH updates it and reopens it, otherwise it
+is left open and nothing is installed. After an update the user sees a toast such as
+"CodeRunner updated to 4.6".
+
 Update Closed Apps requests real updates from a LIVE notification. PUSH rechecks the
 installed versions, approval policy, publisher identities, open processes and
 installation locks. It downloads from the catalog source over HTTPS within the size and
 time limits, and installs only after the code signature, Team ID and Gatekeeper
 assessment pass. It leaves open apps running; save your work and close them yourself, then retry.
-It does not force-quit apps, reopen them, install missing apps, or downgrade newer
-versions.
+It does not force-quit apps, install missing apps, or downgrade newer versions. It
+reopens an app only when the user chose Quit & update for it.
 
 Per-app YAML overrides take priority, then the all-app override, then days from first
 detection of a target. If quiet closed-app updates are enabled, those apps may update
@@ -105,13 +123,22 @@ sudo /Library/Management/PUSH/push-cli apps notify
   LIVE grouped toast. Selecting Update Closed Apps can update real applications.
 sudo /Library/Management/PUSH/push-cli apps update google-chrome
 sudo /Library/Management/PUSH/push-cli apps update all --force
-  REAL update requests, for approved, installed, closed apps only. Force does not bypass
-  approval, running-app checks, signatures, dry-run mode, or competing installer locks.
+  REAL update requests, for approved, installed, closed apps only. When a user is logged
+  in, they are asked first with the app-updates prompt; Later installs nothing. Force does
+  not bypass the prompt, approval, running-app checks, signatures, dry-run mode, or
+  competing installer locks. The command ends with a summary line
+  (updated / deferred / open / failed).
+sudo /Library/Management/PUSH/push-cli apps update all --no-prompt
+  Explicit silent run for administrators: the user is NOT asked (the command says so).
+  Open apps are still never touched.
 Append --dry-run to check/update commands to perform no vendor queries or changes.
 
 VERIFY OUTCOMES
 Review apps report and App Updates > Refresh saved results after running a check or
-update. Successful updates require a verified installed publisher and a version at
+update. "Can't tell yet" means the source only offers a latest download, so the latest
+version is unknown until download; Microsoft Edge and the Office apps (Word, Excel,
+PowerPoint, Outlook, OneNote) now show their real latest version from Microsoft's own
+version documents. Successful updates require a verified installed publisher and a version at
 least as new as the discovered target; they are not inferred from an exit code alone.
 Failures are recorded and retried later. macOS staging or active package installers
 defer app work instead of competing with it.

@@ -73,7 +73,7 @@ struct WorkflowAssistantCard:View {
             Button("Refresh Apple hardware information"){Task {do{_=try await AppleHardwareReader.refresh();store.notice="Apple hardware information refreshed."}catch{store.notice=error.localizedDescription}}}
         case .apps:
             CatalogAppChecklist(approved:{recipe.approvedApps.contains(AdminAppCatalog.allKeyword) || recipe.approvedApps.map(AppUpdatePolicy.canonicalAppID).contains($0)},set:{id,on in var next=Set(recipe.approvedApps.map(AppUpdatePolicy.canonicalAppID));if on {next.insert(id)}else{next.remove(id)};recipe.approvedApps=next},allApproved:recipe.approvedApps.contains(AdminAppCatalog.allKeyword),setAll:{recipe.approvedApps=$0 ? [AdminAppCatalog.allKeyword]:[]})
-            Toggle("Update closed apps automatically",isOn:value(\.updateClosedApps))
+            Toggle("Update closed apps quietly, then tell the user",isOn:value(\.updateClosedApps))
             Text("PUSH downloads, verifies and installs approved apps itself. Open apps are not quit automatically.").font(.caption).foregroundStyle(.secondary)
             Button("Open app setup"){store.document=recipe.proposed(from:store.document);navigate(.apps)}
         case .registration:

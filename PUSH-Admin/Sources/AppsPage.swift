@@ -75,7 +75,7 @@ struct AppsPage: View {
                     Label("One policy, recurring checks",systemImage:"clock.arrow.circlepath").font(.headline)
                     Toggle("Enable approved app management",isOn:flag("apps.enabled"))
                     Toggle("Show one grouped reminder every hour",isOn:flag("apps.notifyHourly"))
-                    Toggle("Automatically update approved apps when closed",isOn:flag("apps.autoUpdateClosed"))
+                    Toggle("Update closed apps quietly, then tell the user",isOn:flag("apps.autoUpdateClosed"))
                     HStack {
                         Text("Grace period")
                         Spacer()
@@ -89,7 +89,7 @@ struct AppsPage: View {
                             TextField("VS Code deadline",text:value("apps.vscodeDeadline"))
                         }.textFieldStyle(.roundedBorder).padding(.top,10)
                     }
-                    Text("Per-app overrides take priority, then the all-app override, then days from first detection. Overdue reminders do not force an open app to quit. Quiet updates can run before the deadline when enabled.").font(.caption).foregroundStyle(.secondary)
+                    Text("Per-app overrides take priority, then the all-app override, then days from first detection. Users are asked before every app update: the grouped prompt lists the apps, and a single open app gets "needs to close to update" with In 5 minutes or Quit & update (a normal quit; PUSH never force-quits). With quiet updates on, closed apps update during scheduled checks without a prompt and the user sees a toast afterwards. Overdue reminders never force an open app to quit.").font(.caption).foregroundStyle(.secondary)
                 }
                 AdminCard {
                     Label("Preview the user experience",systemImage:"rectangle.on.rectangle").font(.headline)

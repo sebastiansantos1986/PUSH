@@ -154,10 +154,10 @@ struct SetupWizardPage:View {
             }
             AdminCard {
                 Toggle("Show grouped hourly reminders",isOn:flag("apps.notifyHourly"))
-                Toggle("Automatically update approved apps when closed",isOn:flag("apps.autoUpdateClosed"))
+                Toggle("Update closed apps quietly, then tell the user",isOn:flag("apps.autoUpdateClosed"))
                 count("App grace days","apps.graceDays",7,1...365)
                 input("All-app deadline override · optional","apps.deadline")
-                Text("PUSH downloads, verifies and installs approved apps itself; nothing else needs to be deployed. Open apps are never force-quit, even after a deadline. Automatic closed-app updates can run before that deadline. Discovery and download limits, and per-app overrides, are in App Updates.").font(.caption).foregroundStyle(.secondary)
+                Text("PUSH downloads, verifies and installs approved apps itself; nothing else needs to be deployed. Open apps are never force-quit, even after a deadline. Without quiet updates, users are asked before every app update; with them, closed apps update quietly and the user gets a toast afterwards. Discovery and download limits, and per-app overrides, are in App Updates.").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
