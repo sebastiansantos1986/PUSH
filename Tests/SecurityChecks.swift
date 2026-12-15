@@ -578,6 +578,23 @@ func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
     } else {
         check(false, "fixture keyed archive could be created")
     }
+    // Layout captured from a real macOS 27 Mac (identifiers replaced with fake ones):
+    // the policy fields hold an empty Declarations dictionary plus global settings.
+    let realGlobal: [String: Any] = ["enableRapidSecurityResponse": true, "enableGlobalNotifications": true,
+                                     "enableRapidSecurityResponseRollback": true, "majorOSDeferralPeriod": 90, "adminInstallRequired": 0,
+                                     "serializedKeys": ["com.apple.RemoteManagement.SoftwareUpdateExtension.GlobalSettings/00000000-0000-4000-8000-00000000ACME:QWNtZQ"]]
+    let realEmpty = plistData(["SUCorePersistedStatePolicyVersion": "1.0", "SUCorePersistedStateCoreVersion": "2.1.0",
+                               "SUCorePersistedStateContentsType": "SoftwareUpdateCorePersistedStateFile",
+                               "SUCorePersistedStatePolicyFields": ["Declarations": [String: Any](), "SUCoreDDMDeclarationGlobalSettings": realGlobal],
+                               "SUCorePersistedStateCoreFields": [String: Any](), "SUCorePersistedStatePolicySecureCodedObjectsFields": [String: Any](),
+                               "SUCorePersistedStateCoreSecureCodedObjectsFields": [String: Any]()])
+    check(ddmStepAside(running: "27.2", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in realEmpty }).target == nil,
+          "a real DDM state file with no enforcement declaration (only global settings) does not make PUSH step aside")
+    let realWithDeclaration = plistData(["SUCorePersistedStatePolicyVersion": "1.0",
+                                         "SUCorePersistedStatePolicyFields": ["Declarations": ["acme-enforcement": ["TargetOSVersion": "27.3", "TargetLocalDateTime": "2026-12-20T09:00:00"]],
+                                                                              "SUCoreDDMDeclarationGlobalSettings": realGlobal]])
+    check(ddmStepAside(running: "27.2", now: ddmNow, graceDays: 3, paths: ["/p"], read: { _ in realWithDeclaration }).target == "27.3",
+          "an enforcement declaration inside the real layout's Declarations dictionary is found")
     check(CLIConfig.parse(yaml: "ddm:\n  graceDays: 9\n").ddm.graceDays == 9 && CLIConfig.parse(yaml: "ddm:\n  enabled: true\n").ddm.graceDays == 3
           && CLIConfig.parse(yaml: "ddm:\n  graceDays: 9999\n").ddm.graceDays == 365, "ddm.graceDays parses with a default of 3 and a ceiling")
 
