@@ -100,6 +100,16 @@ func runAppPromptChecks(fixtures: URL, _ check: (Bool, String) -> Void) {
                .init(entry: acme, result: .deferred), .init(entry: acme, result: .current)])
     check(tally == AppRunTally(updated: 1, deferred: 1, open: 1, failed: 1, current: 1), "outcomes are counted once each")
 
+    // MARK: Still closed right before replacing (the user may reopen it after Quit & update)
+    var reopenedEntry = acme
+    reopenedEntry.blockingProcesses = ["launchd"]   // always running on macOS: stands in for a reopened app
+    let reopenedInfo = InstalledAppInfo(url: URL(fileURLWithPath: "/Applications/Acme Widget.app"), name: "Acme Widget", bundleID: "com.acme.widget",
+                                        version: .init(short: "1.0", build: nil), executable: "Acme Widget", sparkleFeed: nil, sparkleKey: nil, minimumOS: nil,
+                                        owner: 0, group: 0, mode: 0o755, isAppStore: false)
+    var refusedWhileOpen = false
+    do { try AppPatchEngine.requireClosed(reopenedEntry, installed: reopenedInfo) } catch { refusedWhileOpen = true }
+    check(refusedWhileOpen, "an app reopened during the download is not replaced")
+
     // MARK: Prompt payload
     let notice = AppUpdateNotice(id: "acme-sketch", name: "Acme Sketch", installed: "3.0", target: "3.1", deadline: "", open: true, bundleID: "com.acme.Sketch")
     let payload = (try? JSONEncoder().encode([notice]).base64EncodedString()) ?? ""

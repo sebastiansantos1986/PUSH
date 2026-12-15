@@ -193,6 +193,16 @@ struct AppPatchLimits {
 enum AppPatchEngine {
     static func log(_ text: String) { cliPrint("  · " + text) }
 
+    /// The app must still be closed right before it is replaced: the user may have
+    /// reopened it while the update downloaded (for example after Quit & update).
+    /// Unknown process state counts as open. PUSH never force-quits apps.
+    static func requireClosed(_ entry: AppCatalogEntry, installed: InstalledAppInfo) throws {
+        let names = AppPatchState.blockers(entry, executable: installed.executable)
+        guard let open = AppBundleInspector.running(names), open.isEmpty else {
+            throw AppInstallError(entry.name + " was opened while the update downloaded; nothing was changed (PUSH never force-quits apps).")
+        }
+    }
+
     /// Downloads, verifies and installs `release` over `installed`. Returns the new
     /// version. Throws `AppPatchRefusal.notNewer` when the download is not newer
     /// (nothing changed), any other refusal or error when something failed (the
@@ -323,6 +333,7 @@ enum AppPatchEngine {
         try FileManager.default.createDirectory(at: staged.deletingLastPathComponent(), withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         guard runTool("/usr/bin/ditto", [app.path, staged.path], timeout: 1800).status == 0 else { throw AppInstallError("The app could not be copied from the download.") }
         let candidate = try verifyApp(staged, entry: entry, installed: installed, installedTeam: installedTeam, osVersion: osVersion)
+        try requireClosed(entry, installed: installed)
         try replaceApp(staged: staged, installed: installed, expectedTeam: entry.teamID, expected: candidate.version)
         return candidate.version
     }
@@ -440,6 +451,7 @@ enum AppPatchEngine {
         guard runTool("/usr/bin/ditto", [installed.url.path, backup.path], timeout: 1800).status == 0 else {
             throw AppInstallError("Could not keep a copy of the installed app; nothing was installed.")
         }
+        try requireClosed(entry, installed: installed)
         let (output, status) = runTool("/usr/sbin/installer", ["-pkg", pkg.path, "-target", "/"], timeout: 1800)
         do {
             guard status == 0 else {
