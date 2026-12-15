@@ -236,8 +236,30 @@ Where a vendor publishes an official version document, the catalog entry has a `
 | `chromeVersionHistory`, `mozillaProductDetails`, `vscodeReleases` | Google, Mozilla and Microsoft release JSON | google-chrome, firefox, vscode |
 | `edgeProducts` | `https://edgeupdates.microsoft.com/api/products` (Stable, MacOS) | microsoft-edge |
 | `microsoftAutoUpdate` | Microsoft AutoUpdate production channel on `officecdnmac.microsoft.com` (`…/MacAutoupdate/0409<AppID>.xml`). The newest "Update Version" this macOS can run wins; the marketing version comes from its title | microsoft-word, -excel, -powerpoint, -outlook, -onenote |
+| `microsoftAutoUpdateVersion` | The same MAU production channel, for apps whose "Update Version" is their own version (`0409TEAMS21.xml`; TEAMS21 is Microsoft's documented MAU ID for new Teams). Only plain 3- or 4-part numeric versions are accepted | microsoft-teams |
+| `githubReleaseTag` | GitHub's REST API, `https://api.github.com/repos/<owner>/<repo>/releases/latest` (drafts and pre-releases refused; `release-`/`v` prefixes removed). The validator only accepts that URL shape. Unauthenticated calls are limited to 60 an hour per IP address; PUSH asks once per `latestCheckHours` per app, plus once just before an approved update | github-desktop (`desktop/desktop`, tags like `release-3.6.7`) |
+| `downloadRedirect` | No document: PUSH sends a HEAD request to the vendor's own HTTPS "latest" download URL and reads the version from the URL it finally redirects to. Exactly one path component must be a plain 3- or 4-part version (`…/prod/6.3.1.45300/…` gives 6.3.1, build 6.3.1.45300); anything else leaves the version unknown | zoom |
 
-Not yet covered (shown as Can't tell yet): Microsoft Teams, OneDrive, Zoom, GitHub Desktop, Slack, Dropbox and other "latest download" sources. GitHub Desktop's `central.github.com/…/latest/darwin-arm64` URL redirects to the download itself rather than returning a version document, and no official, stable version endpoint was confirmed for Zoom, Teams or OneDrive.
+Which source each app uses:
+
+| App | Latest version from |
+|---|---|
+| Google Chrome, Firefox, VS Code, Edge | The vendor release JSON above |
+| Word, Excel, PowerPoint, Outlook, OneNote | MAU production channel (MSWD2019, XCEL2019, PPT32019, OPIM2019, ONMC2019) |
+| Microsoft Teams (new, `com.microsoft.teams2`) | MAU production channel, TEAMS21 |
+| GitHub Desktop | GitHub releases API for `desktop/desktop` |
+| Zoom | Redirect target of `https://zoom.us/client/latest/ZoomInstallerIT.pkg` |
+| Sparkle and GitHub-release entries | Their appcast or release (the download comes from the same document) |
+| OneDrive, Slack, Dropbox, Notion and other "latest download" entries | Nothing yet: shown as Can't tell yet |
+
+OneDrive has no lookup: Microsoft documents that the standalone app updates from `g.live.com` and `oneclient.sfx.ms`, but not the feed itself, and that feed rolls releases out in stages, so it often names a build the public download does not serve yet.
+
+### When the lookup is ahead of the download
+
+A vendor can publish a version in its lookup before its "latest" download serves it. PUSH then downloads, finds the file is not newer than the installed app and installs nothing. It remembers the looked-up version, the version the download served and the download's fingerprint (final URL, ETag, Last-Modified and length from a HEAD request), and reports the app as up to date with the detail *Latest X is not in the vendor's download yet (it still serves Y)*. The app is not offered again (no hourly prompt) until:
+
+- the lookup names a different version, or
+- the download changes: PUSH re-checks its fingerprint at most once every `latestCheckHours`. If the server gives no fingerprint, the update is offered again at most once per `latestCheckHours`.
 
 ### Entries that share an install path
 

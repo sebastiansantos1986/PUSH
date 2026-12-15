@@ -136,9 +136,11 @@ Append --dry-run to check/update commands to perform no vendor queries or change
 VERIFY OUTCOMES
 Review apps report and App Updates > Refresh saved results after running a check or
 update. "Can't tell yet" means the source only offers a latest download, so the latest
-version is unknown until download; Microsoft Edge and the Office apps (Word, Excel,
-PowerPoint, Outlook, OneNote) now show their real latest version from Microsoft's own
-version documents. Successful updates require a verified installed publisher and a version at
+version is unknown until download; Microsoft Edge, the Office apps (Word, Excel,
+PowerPoint, Outlook, OneNote), Microsoft Teams, GitHub Desktop and Zoom now show their
+real latest version from the vendor's own sources (see docs/APP-PATCHING.md). When the
+vendor's download is behind its version lookup, PUSH records that and does not ask again
+until the lookup or the download changes. Successful updates require a verified installed publisher and a version at
 least as new as the discovered target; they are not inferred from an exit code alone.
 Failures are recorded and retried later. macOS staging or active package installers
 defer app work instead of competing with it.
