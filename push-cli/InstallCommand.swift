@@ -173,7 +173,7 @@ struct InstallWorkflow {
     // MARK: - Native pending update
 
     private func installNativePendingUpdate(update:NativeOSUpdate, uiPath: String, cfgPath: String) {
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.3)
 
         // Skip confirmation prompt if user already accepted (from nudge or forced install)
@@ -250,7 +250,7 @@ struct InstallWorkflow {
         return true
     }
     private func offerRestartNotice(uiPath:String,cfgPath:String)->Bool {
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         guard offerPreflight(uiPath:uiPath,cfgPath:cfgPath) else{return false}
         let result=runUIBlocking(shellArgument(uiPath)+" --state rebooting --config "+shellArgument(cfgPath)+popupSuffix,timeoutMinutes:3)
         guard result==0 else {showError("The restart/installation notice was not acknowledged. No installation started.",uiPath:uiPath,cfgPath:cfgPath);return false}
@@ -260,7 +260,7 @@ struct InstallWorkflow {
         let progressPath="/private/var/run/com.push/download-progress"
         try? "0\nPreparing Apple Software Update download…".write(toFile:progressPath,atomically:true,encoding:.utf8)
         defer{try? FileManager.default.removeItem(atPath:progressPath)}
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         launchUIAsUser("\"\(uiPath)\" --state downloading --config "+shellArgument(cfgPath)+" --download-subtitle "+shellArgument("Downloading macOS "+update.version+" with Software Update…"))
         let (_,status)=runDirect("/usr/sbin/softwareupdate",["--download",update.label,"--agree-to-license"]){chunk in
             for line in chunk.components(separatedBy:.newlines){if let progress=parseNativeProgress(line){try? "\(progress)\nDownloading macOS \(update.version) with Software Update…".write(toFile:"/private/var/run/com.push/download-progress",atomically:true,encoding:.utf8)}}
@@ -273,7 +273,7 @@ struct InstallWorkflow {
 
     private func promptRestart(installer: String, uiPath: String, cfgPath: String) {
         var state = loadState()
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.4)
 
         let noDeferrals = state.deferralCount >= config.update.maxDeferrals
@@ -303,7 +303,7 @@ struct InstallWorkflow {
     }
 
     private func showGraceCountdown(installer: String, uiPath: String, cfgPath: String) {
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.3)
         let status = runUIBlocking("\"\(uiPath)\" --state rebooting --config \"\(cfgPath)\"")
         if Int(status) == 0 {
@@ -334,7 +334,7 @@ struct InstallWorkflow {
         cliLog("[Preflight] Disk space: \(String(format: "%.1f", availableGB)) GB available")
         if let r = checks.checkDisk(availableGB), case .fail(let reason, _) = r {
             cliLog("[Install] Disk preflight failed: \(reason)")
-            shell("pkill -x push-ui 2>/dev/null || true")
+            closePopupWindows()
             Thread.sleep(forTimeInterval: 0.3)
             let needed = Double(config.preflight.minDiskSpaceGB)
             launchUIAsUser("\"\(uiPath)\" --state preflightDisk --config \"\(cfgPath)\" --disk-available \(String(format: "%.1f", availableGB)) --disk-required \(String(format: "%.0f", needed))")
@@ -351,7 +351,7 @@ struct InstallWorkflow {
         }
         guard credentialsAreUsable(creds, uiPath: uiPath, cfgPath: cfgPath) else { return }
 
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.3)
         launchUIAsUser("\"\(uiPath)\" --state installing --config \"\(cfgPath)\""+popupSuffix)
         Thread.sleep(forTimeInterval: 2.0)
@@ -380,7 +380,7 @@ struct InstallWorkflow {
             return nil
         }
 
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.5)
         launchUIAsUser("\"\(uiPath)\" --state downloading --config \"\(cfgPath)\" --download-progress 0 --download-subtitle \"Preparing download…\"")
         Thread.sleep(forTimeInterval: 1.0)
@@ -727,7 +727,7 @@ struct InstallWorkflow {
                 .write(toFile: "/private/var/run/com.push/download-progress", atomically: true, encoding: .utf8)
             Thread.sleep(forTimeInterval: 2.5)
         }
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.3)
         try? FileManager.default.removeItem(atPath: "/private/var/run/com.push/download-progress")
     }
@@ -784,7 +784,7 @@ struct InstallWorkflow {
         var pendingOutput = ""
         let restart=preparedRestart ? PreparedRestartObserver { child in
             cliLog("[Install] startosinstall reported preparation complete; opening restart notice")
-            shell("pkill -x push-ui 2>/dev/null || true")
+            closePopupWindows()
             let response=runUIBlocking(shellArgument(uiPath)+" --state rebooting --config "+shellArgument(cfgPath)+popupSuffix+" --restart-prepared",timeoutMinutes:2)
             if response==0,child.isRunning {kill(child.processIdentifier,SIGUSR1)}
             else {cliLog("[Install] Restart notice did not return an acknowledgement; macOS owns the committed restart delay")}
@@ -862,11 +862,11 @@ struct InstallWorkflow {
     }
 
     private func showError(_ message: String, uiPath: String, cfgPath: String) {
-        if let offer=selfService {offer.failure=message;cliError("Self Service: "+message);shell("pkill -x push-ui 2>/dev/null || true");return}
+        if let offer=selfService {offer.failure=message;cliError("Self Service: "+message);closePopupWindows();return}
         RuntimeHealthScope.note(message,error:true)
         InstallRecoveryStore.failure(config:config,message:message)
         cliLog("[Install] Error: \(message)")
-        shell("pkill -x push-ui 2>/dev/null || true"); Thread.sleep(forTimeInterval: 0.3)
+        closePopupWindows(); Thread.sleep(forTimeInterval: 0.3)
         launchUIAsUser("\"\(uiPath)\" --state error --config \"\(cfgPath)\" --error \(shellArgument(message))")
     }
 }

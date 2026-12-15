@@ -390,7 +390,7 @@ Config can be controlled with:
             exit(1)
         }
 
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.3)
         // runUIBlocking adds launchctl/sudo/open itself and refuses any command that
         // does not start with the popup binary, so pass only the popup's own arguments.

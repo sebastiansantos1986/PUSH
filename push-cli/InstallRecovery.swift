@@ -67,7 +67,7 @@ struct DeadlineRecoveryController {
         guard InstallRecoveryStore.update(expectedID:id,{stored in if stored?.id==id {stored?.retryAt=proposed;stored?.noticeShownAt=nil}}) else{return .wait}
         let note=RecoveryNotice(target:record.target,reason:record.reason,retryAt:record.retryAt,automatic:automatic,explanation:automatic ? "Choose Update now, or PUSH will recheck and retry when this countdown ends. Closing this window does not postpone the retry. Authorization and safety checks still apply.":"This condition needs IT attention, an explicit retry after the issue is fixed, or a renewed retry budget. No automatic countdown can bypass it.")
         guard let bytes=try? JSONEncoder().encode(note),let cfgPath=resolvedConfigPath else{return .wait}
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         let timeout=automatic ? min(241,max(2,Int(ceil((note.retryAt?.timeIntervalSinceNow ?? 600)/60))+1)):15
         let response=runUIBlocking(shellArgument(resolveUIBinary())+" --state updateRecovery --config "+shellArgument(cfgPath)+" --recovery-payload "+shellArgument(bytes.base64EncodedString()),timeoutMinutes:timeout,onDisplayed:{
             _=InstallRecoveryStore.update(expectedID:id){stored in if stored?.id==id {stored?.noticeShownAt=Date();stored?.lastNoticeAt=Date()}}

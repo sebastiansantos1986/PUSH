@@ -330,7 +330,7 @@ struct AutoCheckCommand {
                     // Kill existing push-ui and wait for it to fully exit
                     // before launching new instance — open -a reuses running
                     // instances and ignores new --args, so we must launch directly
-                    shell("pkill -x push-ui 2>/dev/null || true")
+                    closePopupWindows()
                     Thread.sleep(forTimeInterval: 1.0)
                     // Launch directly (not via open -a) so --forced flag is always received
                     if let user = consoleUser() {
@@ -383,7 +383,7 @@ struct AutoCheckCommand {
             NotificationHistory.record(state:"toast",outcome:"failed",reason:"Popup app or configuration is missing; no delivery was confirmed",retry:Date().addingTimeInterval(300))
             cliError("The PUSH popup app or configuration is missing. Toast remains due.");return false
         }
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval:0.4)
         let status=runUIBlocking(shellArgument(uiPath)+" --state toast --config "+shellArgument(cfgPath)+" --deferrals "+String(loadState().deferralCount))
         var next=loadState()
@@ -403,7 +403,7 @@ struct AutoCheckCommand {
         var state=loadState()
         if let shown=state.deadlineNoticeShownAt,sameOSVersion(state.deadlineNoticeTarget ?? "",config.update.targetVersion),Date().timeIntervalSince(shown)<config.toastIntervalSeconds {return true}
         guard let cfgPath=resolvedConfigPath,FileManager.default.fileExists(atPath:resolveUIBinary()) else {return false}
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         let response=runUIBlocking(shellArgument(resolveUIBinary())+" --state toast --deadline-notice --config "+shellArgument(cfgPath),timeoutMinutes:1)
         guard state.recordToastResult(response,interval:config.toastIntervalSeconds,target:config.update.targetVersion) else {state.queueAwareness();try? saveState(state);return false}
         state.deadlineNoticeShownAt=Date();state.deadlineNoticeTarget=config.update.targetVersion
@@ -441,7 +441,7 @@ struct AutoCheckCommand {
         guard let cfgPath = resolvedConfigPath else { return }
 
         var state = loadState()
-        shell("pkill -x push-ui 2>/dev/null || true")
+        closePopupWindows()
         Thread.sleep(forTimeInterval: 0.4)
 
         let noDeferrals = state.deferralCount >= config.update.maxDeferrals
