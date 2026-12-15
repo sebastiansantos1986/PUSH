@@ -39,6 +39,32 @@ struct PendingAppUpdate {
     let running: [String]
 }
 
+/// What happened to one app in an update run.
+enum AppUpdateResult: Equatable {
+    case updated(from: String, to: String)
+    case current      // the download was not newer: nothing changed
+    case open         // the app is open; PUSH never force-quits apps
+    case failed
+    case deferred     // policy changed, retry delay, or the app could not be read
+}
+struct AppUpdateOutcome {
+    let entry: AppCatalogEntry
+    let result: AppUpdateResult
+}
+extension AppRunTally {
+    mutating func add(_ outcomes: [AppUpdateOutcome]) {
+        for outcome in outcomes {
+            switch outcome.result {
+            case .updated: updated += 1
+            case .current: current += 1
+            case .open: open += 1
+            case .failed: failed += 1
+            case .deferred: deferred += 1
+            }
+        }
+    }
+}
+
 enum AppPatchState {
     static func mark(_ record: inout ManagedAppRecord, _ status: AppPatchStatus, _ detail: String?) {
         record.status = status
@@ -71,6 +97,41 @@ enum AppPatchState {
                                       error: record.lastError, detail: record.detail, teamID: entry.teamID)
         }
     }
+    /// Statuses of an approved app that still has an update to offer.
+    static func isPending(_ status: AppPatchStatus?) -> Bool {
+        status == .updateReady || status == .failed || status == .latestUnknown
+    }
+    /// Prompt rows for `apps`; an app whose installed version cannot be shown is left out
+    /// (and therefore never updated by that prompt).
+    static func notices(_ apps: [PendingAppUpdate], state: ManagedAppsState) -> [AppUpdateNotice] {
+        apps.compactMap { app -> AppUpdateNotice? in
+            guard let record = state.apps[app.entry.id], AppVersion(record.installed) != nil else { return nil }
+            return AppUpdateNotice(id:app.entry.id, name:app.entry.name, installed:record.installed,
+                                   target:AppVersion(record.target) != nil ? record.target : "latest",
+                                   deadline:record.deadline.map { ISO8601DateFormatter().string(from:$0) } ?? "",
+                                   open:!app.running.isEmpty, bundleID:app.entry.bundleID)
+        }
+    }
+    /// Shows the app-updates window to the logged-in user and waits for the answer.
+    static func showPrompt(_ notices: [AppUpdateNotice], mode: AppPromptMode) -> Int32 {
+        guard !notices.isEmpty, notices.count <= AppUpdatePromptPolicy.maxPerPrompt,
+              let payload = try? JSONEncoder().encode(notices).base64EncodedString() else { return 99 }
+        let command = shellArgument(resolveUIBinary()) + " --state appUpdates --apps-mode " + mode.rawValue + " --config " + shellArgument(resolvedConfigPath ?? "") + " --apps-payload " + shellArgument(payload)
+        return runUIBlocking(command)
+    }
+    /// Unknown process state counts as open.
+    static func isOpen(_ entry: AppCatalogEntry) -> Bool {
+        let installed = try? AppBundleInspector.read(URL(fileURLWithPath:entry.installPath))
+        let names = blockers(entry, executable:installed?.executable)
+        return !(AppBundleInspector.running(names) ?? names).isEmpty
+    }
+    /// Reopens an app PUSH asked to quit, in the logged-in user's session (no shell).
+    static func reopenForUser(_ entry: AppCatalogEntry) {
+        guard let user = consoleUser(), AppCatalogValidator.isValidInstallPath(entry.installPath) else { return }
+        let result = runTool("/bin/launchctl", ["asuser", String(user.uid), "/usr/bin/sudo", "-n", "-u", user.name, "--", "/usr/bin/open", entry.installPath], timeout:30)
+        if result.status == 0 { cliPrint("Reopened " + entry.name + " for the user.") }
+        else { cliWarning("Could not reopen " + entry.name + "; the user can open it from Applications.") }
+    }
     static func writeReport(_ entries: [AppCatalogEntry], _ state: ManagedAppsState, catalogVersion: String) {
         let report = AppPatchReport(generatedAt: Date(), catalogVersion: catalogVersion, apps: reportItems(entries, state))
         do { try writeProtectedFile(AppPatchReport.encoder.encode(report), to: AppPatchPaths.report) }
@@ -80,8 +141,12 @@ enum AppPatchState {
 
 struct AppUpdatesCommand {
     let args: [String]
-    static let usage = "Usage: push-cli apps status|report [--json]|check|discover|catalog [list|validate|teams]|notify|preview|update <id|all> [--dry-run] [--force]"
+    static let usage = "Usage: push-cli apps status|report [--json]|check|discover|catalog [list|validate|teams]|notify|preview [prompt|quit|done|doneQuiet]|update <id|all> [--no-prompt] [--dry-run] [--force]"
     private var file: String { managedBase + "/apps-state.json" }
+    /// `apps update <id|all>`: the first word after "update" that is not a flag.
+    private var updateTarget: String? {
+        args.dropFirst().first(where: { !$0.hasPrefix("-") }).map(AppUpdatePolicy.canonicalAppID)
+    }
     private func load() throws -> ManagedAppsState {
         guard FileManager.default.fileExists(atPath:file) else { return .init() }
         return try JSONDecoder().decode(ManagedAppsState.self,from:Data(contentsOf:URL(fileURLWithPath:file)))
@@ -93,7 +158,10 @@ struct AppUpdatesCommand {
     func run() {
         let action = args.first ?? "status"
         switch action {
-        case "preview": PopupCommand(args:["appUpdates"]).run(); return
+        case "preview":
+            let mode = args.dropFirst().first ?? "prompt"
+            guard AppPromptMode.from(mode) != nil else { cliError(Self.usage); return }
+            PopupCommand(args:["appUpdates","--apps-mode",mode]).run(); return
         case "report": AppReportPrinter.run(json:args.contains("--json")); return
         case "catalog": AppCatalogCommand(args:Array(args.dropFirst())).run(); return
         default: break
@@ -151,8 +219,16 @@ struct AppUpdatesCommand {
             var state = try load()
             var pending: [PendingAppUpdate] = []
             let forceLookup = action != "scheduled"
+            // Entries that share an install path: only the one matching the installed bundle ID applies.
+            let shadowed = AppPathSharing.shadowedIDs(entries) { path in (try? AppBundleInspector.read(URL(fileURLWithPath:path)))?.bundleID }
             for entry in entries {
                 var record = state.apps[entry.id] ?? .init()
+                if shadowed.contains(entry.id) {
+                    record.checked = Date(); record.installed = ""
+                    AppPatchState.mark(&record, .notInstalled, "The app at " + entry.installPath + " matches another catalog entry")
+                    state.apps[entry.id] = record
+                    continue
+                }
                 if let found = evaluate(entry, record:&record, config:config, approved:approved, forceLookup:forceLookup) { pending.append(found) }
                 state.apps[entry.id] = record
                 if record.status != .notInstalled { cliInfo(entry.name + ":", record.result) }
@@ -162,7 +238,7 @@ struct AppUpdatesCommand {
             if action == "check" { cliPrint("App check complete. No app was downloaded or installed. See: push-cli apps report"); return }
 
             if action == "update" {
-                guard let target = args.dropFirst().first.map(AppUpdatePolicy.canonicalAppID), target == "all" || pending.contains(where: { $0.entry.id == target }) || approved.contains(target) else {
+                guard let target = updateTarget, target == "all" || pending.contains(where: { $0.entry.id == target }) || approved.contains(target) else {
                     cliError("Specify an approved app ID or all. Unapproved or report-only apps cannot be updated."); return
                 }
             }
@@ -171,46 +247,203 @@ struct AppUpdatesCommand {
             guard force || withinHours else { cliPrint("App discovery saved; waiting for working hours."); return }
             if !force && config.schedule.skipDuringMeetings && AutoCheckCommand(args:[]).isUserInMeeting() { RuntimeHealthScope.note("Meeting or screen sharing detected; app reminders are waiting"); return }
             if action == "update" {
-                let target = AppUpdatePolicy.canonicalAppID(args.dropFirst().first!)
-                update(pending.filter { target == "all" || $0.entry.id == target }, entries:entries, catalogVersion:catalog.version, state:&state)
+                let target = updateTarget ?? ""
+                manualUpdate(pending.filter { target == "all" || $0.entry.id == target }, entries:entries, catalogVersion:catalog.version, state:&state)
             } else if action == "scheduled" && config.apps.autoUpdateClosed {
-                update(pending.filter { $0.running.isEmpty }, entries:entries, catalogVersion:catalog.version, state:&state, automatically:true)
+                // Quiet closed-app updates (administrator opt-in), each followed by a toast.
+                let outcomes = update(pending.filter { $0.running.isEmpty }, entries:entries, catalogVersion:catalog.version, state:&state, automatically:true)
+                showDoneToast(outcomes, quiet:true)
             }
             if action == "notify" || (action == "scheduled" && config.apps.notifyHourly && AppUpdatePolicy.toastDue(state.nextToast)) {
-                let remaining = pending.filter { state.apps[$0.entry.id]?.status == .updateReady || state.apps[$0.entry.id]?.status == .failed }
+                let remaining = pending.filter { AppPatchState.isPending(state.apps[$0.entry.id]?.status) }
                 if !remaining.isEmpty && userIsLoggedIn() {
-                    // The existing grouped prompt shows at most three apps; the rest follow next time.
-                    let shown = Array(remaining.sorted { (state.apps[$0.entry.id]?.deadline ?? .distantFuture) < (state.apps[$1.entry.id]?.deadline ?? .distantFuture) }.prefix(3))
-                    let notices = shown.compactMap { app -> AppUpdateNotice? in
-                        guard let record = state.apps[app.entry.id], AppVersion(record.installed) != nil else { return nil }
-                        return .init(id:app.entry.id,name:app.entry.name,installed:record.installed,target:AppVersion(record.target) != nil ? record.target : "latest",deadline:record.deadline.map { ISO8601DateFormatter().string(from:$0) } ?? "")
-                    }
-                    if !notices.isEmpty {
-                        let payload = try JSONEncoder().encode(notices).base64EncodedString()
-                        state.nextToast = Date().addingTimeInterval(3600)
-                        try save(state)
-                        let command = shellArgument(resolveUIBinary()) + " --state appUpdates --config " + shellArgument(resolvedConfigPath ?? "") + " --apps-payload " + shellArgument(payload)
-                        let response = runUIBlocking(command)
-                        let ids = Set(notices.map(\.id))
-                        if response == 0 { update(shown.filter { ids.contains($0.entry.id) }, entries:entries, catalogVersion:catalog.version, state:&state) }
-                        else { cliPrint(response == 1 ? "App updates deferred; next toast in one hour." : "App notification closed without starting an update.") }
+                    // One reminder at a time: the grouped prompt shows at most three apps,
+                    // or the single-app prompt when the only pending app is open.
+                    let ordered = remaining.sorted { (state.apps[$0.entry.id]?.deadline ?? .distantFuture) < (state.apps[$1.entry.id]?.deadline ?? .distantFuture) }
+                    let plan = AppUpdatePromptPolicy.plan(ordered.map { AppPromptCandidate(id:$0.entry.id, open:!$0.running.isEmpty) }, noPrompt:false, userLoggedIn:true, manual:false)
+                    var tally = AppRunTally()
+                    state.nextToast = Date().addingTimeInterval(3600)
+                    try save(state)
+                    switch plan {
+                    case .quitPrompt(let id):
+                        if let app = ordered.first(where: { $0.entry.id == id }) {
+                            quitFlow(app, manual:false, entries:entries, catalogVersion:catalog.version, state:&state, tally:&tally)
+                        }
+                    case .grouped(let batches):
+                        let shown = (batches.first ?? []).compactMap { id in ordered.first { $0.entry.id == id } }
+                        if !promptGroup(shown, entries:entries, catalogVersion:catalog.version, state:&state, tally:&tally) {
+                            cliPrint("App updates deferred; next reminder in one hour.")
+                        }
+                    default: break
                     }
                 }
             }
-            let unresolved = state.apps.values.filter { $0.status == .updateReady || $0.status == .failed }
+            let unresolved = pending.filter { AppPatchState.isPending(state.apps[$0.entry.id]?.status) }
             if unresolved.isEmpty { RuntimeHealthScope.note("App checks finished; no pending updates in saved results") }
-            else if action == "scheduled", config.apps.notifyHourly, state.nextToast > Date() { RuntimeHealthScope.note("Waiting for the next hourly app reminder") }
+            else if action == "scheduled", config.apps.notifyHourly, state.nextToast > Date() { RuntimeHealthScope.note("Waiting for the next app reminder") }
             else if action == "scheduled", !config.apps.notifyHourly { RuntimeHealthScope.note("Hourly app reminders are disabled; pending updates require an explicit request or closed-app update policy") }
             try save(state)
             AppPatchState.writeReport(entries, state, catalogVersion:catalog.version)
         } catch { cliError("App state could not be read or saved: " + error.localizedDescription) }
     }
 
+    // MARK: Asking the user first
+
+    /// `push-cli apps update <id|all>`: a logged-in user sees the app-updates prompt
+    /// listing exactly the apps about to update, and nothing is installed unless they
+    /// choose to update. `--no-prompt` is an explicit, logged administrator choice.
+    private func manualUpdate(_ selected: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState) {
+        var tally = AppRunTally()
+        let candidates = selected.map { AppPromptCandidate(id:$0.entry.id, open:!$0.running.isEmpty) }
+        let plan = AppUpdatePromptPolicy.plan(candidates, noPrompt:args.contains("--no-prompt"), userLoggedIn:consoleUser() != nil, manual:true)
+        switch plan {
+        case .nothingToDo:
+            cliPrint("No approved installed apps need an update.")
+        case .silentNoPrompt, .silentNoUser:
+            if plan == .silentNoPrompt { cliWarning(AppUpdateWording.noPrompt) } else { cliPrint(AppUpdateWording.noUser) }
+            let outcomes = update(selected, entries:entries, catalogVersion:catalogVersion, state:&state)
+            tally.add(outcomes)
+            showDoneToast(outcomes, quiet:false)
+        case .openOnly(let ids):
+            for app in selected where ids.contains(app.entry.id) {
+                cliPrint(AppUpdateWording.openApp(app.entry.name))
+                tally.open += 1
+            }
+        case .quitPrompt(let id):
+            if let app = selected.first(where: { $0.entry.id == id }) {
+                quitFlow(app, manual:true, entries:entries, catalogVersion:catalogVersion, state:&state, tally:&tally)
+            }
+        case .grouped(let batches):
+            var asking = true
+            for batch in batches {
+                let shown = batch.compactMap { id in selected.first { $0.entry.id == id } }
+                if !asking { tally.deferred += shown.count; continue }
+                asking = promptGroup(shown, entries:entries, catalogVersion:catalogVersion, state:&state, tally:&tally)
+            }
+            // Open apps that never fit in a prompt (a manual run never shows a prompt that can update nothing).
+            let listed = Set(batches.flatMap { $0 })
+            for app in selected where !listed.contains(app.entry.id) {
+                cliPrint(AppUpdateWording.openApp(app.entry.name))
+                tally.open += 1
+            }
+        }
+        cliPrint(tally.line)
+    }
+
+    /// Shows the grouped prompt for `shown` (at most three apps; open ones are listed
+    /// as "Open — quit to update") and updates the closed ones only after the user
+    /// chooses to. Returns false when the user did not choose to update.
+    @discardableResult
+    private func promptGroup(_ shown: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, tally: inout AppRunTally) -> Bool {
+        let notices = AppPatchState.notices(shown, state:state)
+        let listed = shown.filter { app in notices.contains { $0.id == app.entry.id } }
+        for app in shown where !listed.contains(where: { $0.entry.id == app.entry.id }) {
+            cliWarning(app.entry.name + ": its installed version could not be shown to the user; not updated.")
+            tally.deferred += 1
+        }
+        guard !listed.isEmpty else { return false }
+        cliPrint("Asking the logged-in user before updating: " + listed.map(\.entry.name).joined(separator:", "))
+        let code = AppPatchState.showPrompt(notices, mode:.prompt)
+        let response = AppUpdatePromptPolicy.response(code)
+        let ids = AppUpdatePromptPolicy.approvedForInstall(response, shown:listed.map { AppPromptCandidate(id:$0.entry.id, open:!$0.running.isEmpty) })
+        guard response == .update else {
+            cliPrint(AppUpdateWording.deferred(popupResultMessage(state:"appUpdates", exitCode:code)))
+            tally.deferred += listed.count
+            return false
+        }
+        let title = AppUpdatePromptPolicy.primaryTitle(total:listed.count, open:listed.filter { !$0.running.isEmpty }.count) ?? "Update"
+        cliPrint("The user chose " + title + ".")
+        for app in listed where !app.running.isEmpty {
+            cliPrint(AppUpdateWording.openApp(app.entry.name))
+            tally.open += 1
+        }
+        let outcomes = update(listed.filter { ids.contains($0.entry.id) }, entries:entries, catalogVersion:catalogVersion, state:&state)
+        tally.add(outcomes)
+        showDoneToast(outcomes, quiet:false)
+        return true
+    }
+
+    /// One pending app, and it is open: "<App> needs to close to update" with
+    /// "In 5 minutes" / "Quit & update". push-ui asks the app to quit gracefully and
+    /// waits up to 30 seconds; PUSH never force-quits. Manual runs wait here for
+    /// "In 5 minutes" (at most three times); scheduled runs ask again at the next check.
+    private func quitFlow(_ app: PendingAppUpdate, manual: Bool, entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, tally: inout AppRunTally) {
+        var snoozes = 0
+        while true {
+            guard var notice = AppPatchState.notices([app], state:state).first else {
+                cliWarning(app.entry.name + ": its installed version could not be shown to the user; not updated.")
+                tally.deferred += 1; return
+            }
+            notice.open = true
+            cliPrint("Asking the logged-in user to quit " + app.entry.name + " so it can update.")
+            let code = AppPatchState.showPrompt([notice], mode:.quit)
+            let response = AppUpdatePromptPolicy.response(code)
+            switch response {
+            case .quitAndUpdate:
+                cliPrint("The user chose Quit & update; " + app.entry.name + " quit.")
+                let outcomes = update([PendingAppUpdate(entry:app.entry, running:[])], entries:entries, catalogVersion:catalogVersion, state:&state)
+                tally.add(outcomes)
+                // PUSH closed it at the user's request, so it reopens it either way.
+                if !AppPatchState.isOpen(app.entry) { AppPatchState.reopenForUser(app.entry) }
+                showDoneToast(outcomes, quiet:false)
+                return
+            case .quitTimedOut:
+                cliPrint(AppUpdateWording.quitTimedOut(app.entry.name))
+                if var record = state.apps[app.entry.id] {
+                    AppPatchState.mark(&record, .updateReady, "Deferred — " + app.entry.name + " did not quit within 30 seconds; PUSH never force-quits apps")
+                    state.apps[app.entry.id] = record
+                }
+                tally.open += 1
+                return
+            case .remindSoon:
+                let next = Date().addingTimeInterval(AppUpdatePromptPolicy.remindSoonSeconds)
+                let clock = DateFormatter(); clock.timeStyle = .short; clock.dateStyle = .none
+                if manual && snoozes < AppUpdatePromptPolicy.maxRemindSoon {
+                    snoozes += 1
+                    cliPrint("The user chose In 5 minutes. Asking again at " + clock.string(from:next) + " (Control-C stops this run; nothing is installed meanwhile).")
+                    Thread.sleep(forTimeInterval:AppUpdatePromptPolicy.remindSoonSeconds)
+                    if !AppPatchState.isOpen(app.entry) {
+                        // The user quit it in the meantime: confirm once more before installing.
+                        _ = promptGroup([PendingAppUpdate(entry:app.entry, running:[])], entries:entries, catalogVersion:catalogVersion, state:&state, tally:&tally)
+                        return
+                    }
+                    continue
+                }
+                if manual {
+                    cliPrint(AppUpdateWording.deferred("In 5 minutes chosen \(snoozes + 1) times"))
+                } else {
+                    state.nextToast = next
+                    cliPrint("The user chose In 5 minutes; PUSH asks again at the first scheduled check after " + clock.string(from:next) + ".")
+                }
+                tally.deferred += 1
+                return
+            default:
+                cliPrint(AppUpdateWording.deferred(popupResultMessage(state:"appUpdates", exitCode:code)))
+                tally.deferred += 1
+                return
+            }
+        }
+    }
+
+    /// A notification-style toast after updates finished ("Zoom updated to 6.4.0").
+    /// Non-blocking; at most three apps per toast.
+    private func showDoneToast(_ outcomes: [AppUpdateOutcome], quiet: Bool) {
+        let done = outcomes.compactMap { outcome -> AppUpdateNotice? in
+            guard case let .updated(from, to) = outcome.result, AppVersion(to) != nil else { return nil }
+            return AppUpdateNotice(id:outcome.entry.id, name:outcome.entry.name, installed:AppVersion(from) != nil ? from : to, target:to, deadline:"", open:false, bundleID:outcome.entry.bundleID)
+        }
+        guard !done.isEmpty, consoleUser() != nil else { return }
+        if done.count > AppUpdatePromptPolicy.maxPerPrompt { cliLog("[Apps] \(done.count) apps updated; the toast lists the first three") }
+        guard let payload = try? JSONEncoder().encode(Array(done.prefix(AppUpdatePromptPolicy.maxPerPrompt))).base64EncodedString() else { return }
+        let mode: AppPromptMode = quiet ? .doneQuiet : .done
+        launchUIAsUser(shellArgument(resolveUIBinary()) + " --state appUpdates --apps-mode " + mode.rawValue + " --config " + shellArgument(resolvedConfigPath ?? "") + " --apps-payload " + shellArgument(payload))
+    }
+
     private func status(_ config: CLIConfig) {
         cliSection("Application updates (PUSH app engine)")
         cliInfo("Enabled:",String(config.apps.enabled))
         cliInfo("Approved:",config.apps.approved.isEmpty ? "None" : config.apps.approved)
-        cliInfo("Closed-app updates:",String(config.apps.autoUpdateClosed))
+        cliInfo("Quiet closed-app updates:",String(config.apps.autoUpdateClosed) + (config.apps.autoUpdateClosed ? " (scheduled only; the user gets a toast after each update)" : " (users are asked before every update)"))
         cliInfo("Sparkle discovery:",String(config.apps.discoverSparkle))
         cliInfo("Patch discovered apps:",String(config.apps.autoPatchDiscovered))
         let catalog = AppCatalogStore.load()
@@ -282,12 +515,14 @@ struct AppUpdatesCommand {
         guard available else { AppPatchState.mark(&record, .upToDate, nil); return nil }
         if record.firstSeen == nil { record.firstSeen = Date() }
         record.deadline = AppUpdatePolicy.deadline(override:config.apps.deadlineOverride(for:entry.id), firstSeen:record.firstSeen ?? Date(), days:config.apps.graceDays)
-        let newer = AppVersion(record.target) != nil ? "Update to " + record.target + " available" : "A new download is available; its version is confirmed before installing"
+        // Sources that only offer a "latest download" cannot say whether the app is current.
+        let knownLatest = AppVersion(record.target) != nil
+        let newer = knownLatest ? "Update to " + record.target + " available" : AppUpdateWording.latestUnknown
         if entry.isDiscovered && !config.apps.autoPatchDiscovered {
-            AppPatchState.mark(&record, .reportOnly, newer + "; discovered apps are report only"); return nil
+            AppPatchState.mark(&record, knownLatest ? .reportOnly : .latestUnknown, newer + "; discovered apps are report only"); return nil
         }
         if !entry.isDiscovered && !approved.contains(entry.id) {
-            AppPatchState.mark(&record, .reportOnly, newer + "; not approved in apps.approved"); return nil
+            AppPatchState.mark(&record, knownLatest ? .reportOnly : .latestUnknown, newer + "; not approved in apps.approved"); return nil
         }
         let blockers = AppPatchState.blockers(entry, executable:installed.executable)
         // Unknown process state counts as open: never replace an app that may be running.
@@ -295,25 +530,32 @@ struct AppUpdatesCommand {
         if let retry = record.retryAfter, retry > Date(), let error = record.lastError {
             AppPatchState.mark(&record, .failed, error)
         } else {
-            AppPatchState.mark(&record, .updateReady, running.isEmpty ? newer + " — app is closed" : newer + " — close " + running.joined(separator:", ") + " when ready")
+            let openNote = running.isEmpty ? " — app is closed" : " — open; quit " + running.joined(separator:", ") + " to update"
+            AppPatchState.mark(&record, knownLatest ? .updateReady : .latestUnknown, newer + (knownLatest ? "" : "; PUSH confirms the version when it downloads") + openNote)
         }
         return PendingAppUpdate(entry:entry, running:running)
     }
 
-    private func update(_ apps: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, automatically: Bool = false) {
-        guard !apps.isEmpty else { cliPrint("No approved installed apps need an update."); return }
-        guard installationIsActive() == false, let os = try? loadStateForAction(), !os.installStarted else { cliPrint("Installation activity changed; app updates deferred."); return }
+    /// Installs `apps` (already approved by the user, an explicit --no-prompt run, or
+    /// quiet closed-app policy). Open apps are never touched.
+    @discardableResult
+    private func update(_ apps: [PendingAppUpdate], entries: [AppCatalogEntry], catalogVersion: String, state: inout ManagedAppsState, automatically: Bool = false) -> [AppUpdateOutcome] {
+        let deferredAll = apps.map { AppUpdateOutcome(entry:$0.entry, result:.deferred) }
+        guard !apps.isEmpty else { if !automatically { cliPrint("No approved installed apps need an update.") }; return [] }
+        guard installationIsActive() == false, let os = try? loadStateForAction(), !os.installStarted else { cliPrint("Installation activity changed; app updates deferred."); return deferredAll }
         let lock = open(managedBase + "/install.lock",O_CREAT|O_RDWR|O_NOFOLLOW,0o600)
-        guard lock >= 0 else { cliError("Cannot prepare installation lock."); return }
+        guard lock >= 0 else { cliError("Cannot prepare installation lock."); return deferredAll }
         defer { close(lock) }
-        guard flock(lock,LOCK_EX|LOCK_NB) == 0 else { cliPrint("Another installation owns the update lock."); return }
+        guard flock(lock,LOCK_EX|LOCK_NB) == 0 else { cliPrint("Another installation owns the update lock."); return deferredAll }
         defer { flock(lock,LOCK_UN) }
-        guard let lockedState = try? loadStateForAction(), !lockedState.installStarted else { cliPrint("macOS staging changed; app updates deferred."); return }
+        guard let lockedState = try? loadStateForAction(), !lockedState.installStarted else { cliPrint("macOS staging changed; app updates deferred."); return deferredAll }
         let osVersion = currentMacOSVersion(), arm64 = machineIsAppleSilicon()
+        var outcomes: [AppUpdateOutcome] = []
         for app in apps {
             let entry = app.entry
             var record = state.apps[entry.id] ?? .init()
-            defer { state.apps[entry.id] = record; try? save(state) }
+            var result: AppUpdateResult = .deferred
+            defer { state.apps[entry.id] = record; try? save(state); outcomes.append(AppUpdateOutcome(entry:entry, result:result)) }
             // Live policy is re-read immediately before any download or change.
             guard let live = try? loadConfig(), !live.debug.dryRun, live.apps.enabled,
                   entry.isDiscovered ? live.apps.autoPatchDiscovered : AppPatchState.approvedIDs(live, entries).contains(entry.id),
@@ -324,8 +566,12 @@ struct AppUpdatesCommand {
             guard let installed = try? AppBundleInspector.read(URL(fileURLWithPath:entry.installPath)), installed.bundleID == entry.bundleID, !installed.isAppStore else { continue }
             let blockers = AppPatchState.blockers(entry, executable:installed.executable)
             guard let running = AppBundleInspector.running(blockers), running.isEmpty else {
-                AppPatchState.mark(&record, .updateReady, "Deferred — " + entry.name + " is open; save work and close it"); continue
+                AppPatchState.mark(&record, .updateReady, "Deferred — " + entry.name + " is open; PUSH never force-quits apps")
+                if !automatically { cliPrint(AppUpdateWording.openApp(entry.name)) }
+                result = .open
+                continue
             }
+            let previous = AppPatchState.displayVersion(installed.version)
             let installedTeam = AppBundleInspector.teamID(installed.url.path)
             record.lastAttempt = Date()
             AppPatchState.mark(&record, .updating, nil)
@@ -343,6 +589,7 @@ struct AppUpdatesCommand {
                 record.comparedFingerprint = resolved.fingerprint ?? record.sourceFingerprint; record.comparedAt = Date()
                 if AppVersion(record.target) == nil || AppBundleVersion.isUpgrade(new, over:.init(short:record.target, build:nil)) { record.target = record.installed }
                 AppPatchState.mark(&record, .upToDate, "Updated and publisher verified")
+                result = .updated(from:previous, to:record.installed)
                 cliSuccess(entry.name + " updated to " + new.display)
             } catch let refusal as AppPatchRefusal {
                 if case .notNewer = refusal {
@@ -351,19 +598,23 @@ struct AppUpdatesCommand {
                     record.lastError = nil; record.retryAfter = nil
                     if AppVersion(record.target) == nil { record.target = record.installed }
                     AppPatchState.mark(&record, .upToDate, refusal.localizedDescription)
+                    result = .current
                     cliInfo(entry.name + ":", refusal.localizedDescription)
                 } else {
                     record.retryAfter = Date().addingTimeInterval(3600); record.lastError = refusal.localizedDescription
                     AppPatchState.mark(&record, .failed, refusal.localizedDescription)
+                    result = .failed
                     cliError(entry.name + ": " + refusal.localizedDescription)
                 }
             } catch {
                 record.retryAfter = Date().addingTimeInterval(3600); record.lastError = error.localizedDescription
                 AppPatchState.mark(&record, .failed, error.localizedDescription)
+                result = .failed
                 cliError(entry.name + ": " + error.localizedDescription)
             }
         }
         AppPatchState.writeReport(entries, state, catalogVersion:catalogVersion)
+        return outcomes
     }
 }
 
@@ -371,12 +622,18 @@ struct AppUpdatesCommand {
 
 enum AppReportPrinter {
     static func summary(_ counts: [AppPatchStatus: Int]) -> String {
-        let order: [AppPatchStatus] = [.upToDate, .updateReady, .updating, .failed, .skippedUnverified, .reportOnly, .skipped]
+        let order: [AppPatchStatus] = [.upToDate, .updateReady, .latestUnknown, .updating, .failed, .skippedUnverified, .reportOnly, .skipped]
         let parts = order.compactMap { status -> String? in
             guard let count = counts[status], count > 0 else { return nil }
             return "\(count) " + status.title.lowercased()
         }
         return parts.isEmpty ? "No installed catalog apps" : parts.joined(separator:" · ")
+    }
+
+    /// "Latest" in the report: the known version, "unknown" when the source cannot tell.
+    static func latestColumn(_ item: AppPatchReportItem) -> String {
+        if let latest = item.latestVersion, !latest.isEmpty { return latest }
+        return item.status == .latestUnknown ? "unknown" : "—"
     }
 
     static func column(_ text: String, _ width: Int) -> String {
@@ -402,7 +659,11 @@ enum AppReportPrinter {
         for item in installed {
             let last = item.lastSuccess.map { dates.string(from:$0) } ?? "—"
             print("  " + column(item.name + (item.origin == .discovered ? " *" : ""), 28) + column(item.installedVersion ?? "—", 16)
-                  + column(item.latestVersion ?? "—", 16) + column(item.status.title, 20) + last)
+                  + column(latestColumn(item), 16) + column(item.status.title, 20) + last)
+        }
+        if installed.contains(where: { $0.status == .latestUnknown }) {
+            print("\n  Can't tell yet: " + AppUpdateWording.latestUnknown.lowercased() + ". These sources only offer a")
+            print("  \"latest download\"; PUSH confirms the version when it downloads, before installing anything.")
         }
         let problems = installed.filter { $0.status == .failed || $0.status == .skipped || $0.status == .skippedUnverified }
         if !problems.isEmpty {
@@ -437,7 +698,8 @@ struct AppCatalogCommand {
             // Team IDs before setting verified: true. Read-only.
             cliSection("Catalog Team IDs compared with installed apps")
             var checked = 0
-            for entry in catalog.entries {
+            let shadowed = AppPathSharing.shadowedIDs(catalog.entries) { path in (try? AppBundleInspector.read(URL(fileURLWithPath:path)))?.bundleID }
+            for entry in catalog.entries where !shadowed.contains(entry.id) {
                 guard let app = try? AppBundleInspector.read(URL(fileURLWithPath:entry.installPath)) else { continue }
                 checked += 1
                 let team = AppBundleInspector.teamID(entry.installPath) ?? "none"

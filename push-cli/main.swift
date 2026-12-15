@@ -39,11 +39,12 @@ func printHelp() {
   apps report [--json]    Show the app patching report (no sudo needed)
   apps discover           List Sparkle apps outside the catalog (report only)
   apps catalog list|validate|teams  Inspect the app catalog; teams compares installed Team IDs
-  apps preview            Safe grouped-app toast test
-  apps notify             Show a LIVE app toast (Update can start app updates)
-  apps update all         Update eligible approved CLOSED apps (real action)
-  apps update google-chrome  Update one approved closed app (catalog ID)
-  Add --force to apps update to override timing; open apps are still deferred
+  apps preview [prompt|quit|done|doneQuiet]  Safe app prompt/toast test (nothing updates)
+  apps notify             Show a LIVE app prompt (Update can start app updates)
+  apps update all         Ask the logged-in user first, then update approved CLOSED apps
+  apps update google-chrome  Same, for one approved app (catalog ID)
+  Add --no-prompt to apps update to skip asking the user (printed clearly; admins only)
+  Open apps are never force-quit: one open app gets "Quit & update"; others are reported
   check-now               Discover and save the eligible target; no popup or install
   notify-now              Discover and show the update prompt now; no automatic install
   install-now             Discover and request installation now (real action)

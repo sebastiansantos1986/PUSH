@@ -40,6 +40,8 @@ debug:
 apps:
   enabled: false
   approved: ""
+  # Users are asked before every app update. true = scheduled checks update
+  # closed approved apps quietly, then show the user a toast.
   autoUpdateClosed: false
   notifyHourly: true
   graceDays: 7

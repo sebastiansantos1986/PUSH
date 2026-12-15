@@ -113,6 +113,25 @@ struct ResolvedRelease {
 }
 
 enum AppReleaseResolver {
+    /// Reads an official vendor version document (HTTPS, size-capped). Never downloads
+    /// the app; the downloaded file's own version is still verified before installing.
+    static func lookUpVersion(feed: String, format: AppVersionFeedFormat, osVersion: String) throws -> AppBundleVersion {
+        guard AppPatchGate.isSecureURL(feed) else { throw AppPatchRefusal.insecureURL }
+        if let legacy = format.legacyID {
+            let latest = try AppUpdatePolicy.latest(appID: legacy, data: AppNetwork.fetch(feed, maxBytes: 1_048_576))
+            return .init(short: latest, build: nil)
+        }
+        let data = try AppNetwork.fetch(feed, maxBytes: Int64(AppVersionFeeds.maxBytes))
+        let parsed: AppBundleVersion?
+        switch format {
+        case .edgeProducts: parsed = AppVersionFeeds.edge(data)
+        case .microsoftAutoUpdate: parsed = AppVersionFeeds.microsoftAutoUpdate(data, osVersion: osVersion)
+        case .chromeVersionHistory, .mozillaProductDetails, .vscodeReleases: parsed = nil
+        }
+        guard let parsed else { throw AppInstallError("The vendor version document could not be read; latest version unknown until download.") }
+        return parsed
+    }
+
     /// `installedFeed` is the installed app's SUFeedURL, used by Sparkle entries without a url.
     static func resolve(_ entry: AppCatalogEntry, osVersion: String, arm64: Bool, installedFeed: String? = nil) throws -> ResolvedRelease {
         let source = entry.source
@@ -123,8 +142,13 @@ enum AppReleaseResolver {
             guard let url = source.downloadURL(arm64: arm64), AppPatchGate.isSecureURL(url) else { throw AppPatchRefusal.insecureURL }
             var version: AppBundleVersion?
             if let feed = source.versionFeed, let format = source.versionFeedFormat {
-                let latest = try AppUpdatePolicy.latest(appID: format.legacyID, data: AppNetwork.fetch(feed, maxBytes: 1_048_576))
-                version = .init(short: latest, build: nil)
+                if format.legacyID != nil {
+                    version = try AppReleaseResolver.lookUpVersion(feed: feed, format: format, osVersion: osVersion)
+                } else {
+                    // A newer lookup that fails leaves the version unknown ("Can't tell yet")
+                    // instead of hiding the app; the download is verified either way.
+                    version = try? AppReleaseResolver.lookUpVersion(feed: feed, format: format, osVersion: osVersion)
+                }
             }
             return .init(url: url, version: version, packageType: entry.packageType, edSignature: nil, length: nil,
                          fingerprint: version == nil ? AppNetwork.fingerprint(url) : nil)
