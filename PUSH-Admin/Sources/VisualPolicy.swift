@@ -88,7 +88,7 @@ struct PopupResultReceipt:Codable {
     let code:Int32
     /// 0-7 as before; 8-10 are the app prompts (8 Quit & update, the app quit;
     /// 9 In 5 minutes; 10 Quit & update chosen but the app did not quit in 30 s); 99 failure.
-    static let allowedCodes:Set<Int32>=[0,1,2,3,4,5,6,7,8,9,10,99]
+    static let allowedCodes: Set<Int32> = [0,1,2,3,4,5,6,7,8,9,10,99]
     static func decode(_ data:Data,session:String)->Int32? {
         guard data.count<=4096,let value=try? JSONDecoder().decode(Self.self,from:data),value.version==1,value.session==session,PopupResultReceipt.allowedCodes.contains(value.code) else{return nil}
         return value.code
