@@ -33,6 +33,7 @@
         APPCAT1 = {isa = PBXBuildFile; fileRef = APPCAT0; };
         APPINS1 = {isa = PBXBuildFile; fileRef = APPINS0; };
         APPDIS1 = {isa = PBXBuildFile; fileRef = APPDIS0; };
+        DRYGATE1 = {isa = PBXBuildFile; fileRef = DRYGATE0; };
         IS01 = {isa = PBXBuildFile; fileRef = IS00; };
         SS01 = {isa = PBXBuildFile; fileRef = SS00; };
         APPPOLUI = {isa = PBXBuildFile; fileRef = APPPOL0; };
@@ -124,6 +125,7 @@
         APPCAT0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCatalogStore.swift; sourceTree = "<group>"; };
         APPINS0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInstaller.swift; sourceTree = "<group>"; };
         APPDIS0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiscovery.swift; sourceTree = "<group>"; };
+        DRYGATE0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DryRunGate.swift; sourceTree = "<group>"; };
         IS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallSafety.swift; sourceTree = "<group>"; };
         SS00 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SecureSupport.swift; sourceTree = SOURCE_ROOT; };
         APPPOL0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppPatchPolicy.swift; sourceTree = SOURCE_ROOT; };
@@ -233,7 +235,7 @@
 				F217 /* DownloadCommand.swift */,
 				F218 /* ExtrasCommand.swift */,
                 FAPP001 /* AppUpdates.swift */,
-                APPCAT0, APPINS0, APPDIS0,
+                APPCAT0, APPINS0, APPDIS0, DRYGATE0,
                 FENT001 /* EntraNudge.swift */,
                 FHEALTH1 /* RuntimeHealth.swift */,
                 FBACK001,
@@ -472,7 +474,7 @@
 				U217 /* DownloadCommand.swift in Sources */,
 				U218 /* ExtrasCommand.swift in Sources */,
                 UAPP001 /* AppUpdates.swift in Sources */,
-                APPCAT1, APPINS1, APPDIS1,
+                APPCAT1, APPINS1, APPDIS1, DRYGATE1,
                 UENT001 /* EntraNudge.swift in Sources */,
                 UHEALTH1 /* RuntimeHealth.swift in Sources */,
                 UBACK001,

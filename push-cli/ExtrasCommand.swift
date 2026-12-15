@@ -22,6 +22,7 @@ struct InstallExtrasCommand {
     let args: [String]
 
     func run() {
+        if let preview = DryRunGate.preview(command: "install-extras", rest: args) { cliPrint(preview); return }
         guard getuid() == 0 else {
             cliError("install-extras requires root. Run: sudo push-cli install-extras"); exit(1)
         }
@@ -91,6 +92,7 @@ struct InstallSafariCommand {
     let args: [String]
 
     func run() {
+        if let preview = DryRunGate.preview(command: "install-safari", rest: args) { cliPrint(preview); return }
         guard getuid() == 0 else {
             cliError("install-safari requires root. Run: sudo push-cli install-safari"); exit(1)
         }

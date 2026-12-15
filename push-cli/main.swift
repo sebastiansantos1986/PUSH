@@ -48,7 +48,7 @@ func printHelp() {
   notify-now              Discover and show the update prompt now; no automatic install
   install-now             Discover and request installation now (real action)
   force check|notify|install  Aliases for the three commands above
-  Add --dry-run to preview any command without actions
+  Add --dry-run to any command to preview it: nothing is installed, restarted, written or shown
 
 \u{001B}[1mSTATUS\u{001B}[0m
   wallpaper status        Saved wallpaper policy (no desktop change)
@@ -205,6 +205,14 @@ let args    = Array(CommandLine.arguments.dropFirst())
 let command = args.first ?? ""
 let rest    = args.isEmpty ? [] : Array(args.dropFirst())
 
+// "Add --dry-run to preview any command without actions": every command that
+// installs, restarts, writes system state or shows a live prompt stops here
+// with a description (see DryRunGate for the list).
+if let preview = DryRunGate.preview(command: command, rest: rest) {
+    cliPrint(preview)
+    exit(0)
+}
+
 switch command {
 case "notice": StandaloneNoticeCommand(args:rest).run()
 case "hardware": HardwareCompatibilityCommand(args:rest).run()
@@ -231,18 +239,7 @@ case "check":            CheckCommand(args: rest).run()
 case "reboot":           RebootCommand(args: rest).run()
 case "config":           ConfigCommand(args: rest).run()
 case "popup":            PopupCommand(args: rest).run()
-case "install":
-    // "Add --dry-run to preview any command" must hold here too: this path can
-    // prompt for a password, download macOS and restart the Mac.
-    if rest.contains("--dry-run") {
-        cliPrint("Dry run: would run the macOS installation workflow. No prompt, download, credential use, state change or restart.")
-        exit(0)
-    }
-    guard let installConfig = try? loadConfig() else {
-        cliError("Cannot load config; no installation was started. Run: push-cli config validate")
-        exit(1)
-    }
-    InstallWorkflow(config: installConfig).run()
+case "install":          runInstallCommand(args: rest)
 case "download":         DownloadCommand(args: rest).run()
 case "install-extras":   InstallExtrasCommand(args: rest).run()
 case "install-safari":   InstallSafariCommand(args: rest).run()

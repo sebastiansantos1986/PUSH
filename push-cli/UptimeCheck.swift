@@ -209,6 +209,7 @@ struct RebootCommand {
     private var rest: [String] { args.isEmpty ? [] : Array(args.dropFirst()) }
 
     func run() {
+        if let preview = DryRunGate.preview(command: "reboot", rest: args) { cliPrint(preview); return }
         switch subcommand {
         case "status": status()
         case "check": check()
