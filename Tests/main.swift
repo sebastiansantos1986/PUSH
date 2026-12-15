@@ -1015,6 +1015,7 @@ runPlatformParsingChecks { ok, name in check(ok, name) }
 runReviewFollowUpChecks { ok, name in check(ok, name) }
 runAppPatchingChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures"), scratch: root) { ok, name in check(ok, name) }
 runAppPromptChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures")) { ok, name in check(ok, name) }
+runAppProgressChecks(scratch: root) { ok, name in check(ok, name) }
 runOSUpdateAuditChecks { ok, name in check(ok, name) }
 runDryRunGateChecks { ok, name in check(ok, name) }
 runConfigProtectionChecks(scratch: root) { ok, name in check(ok, name) }

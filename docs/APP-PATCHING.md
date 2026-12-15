@@ -49,7 +49,8 @@ An older config that still contains `installomatorPath` loads normally; the key 
 | `push-cli apps notify` | Show the app reminder now | Yes |
 | `push-cli apps update <id>` / `update all` | Ask the logged-in user, then update the approved apps they agreed to | Yes |
 | `push-cli apps update <id> --no-prompt` | Update without asking the user (prints that the user was not asked) | Yes |
-| `push-cli apps preview [prompt\|quit\|done\|doneQuiet]` | Safe preview of the prompt, the single-app quit prompt or the completion toasts | No |
+| `push-cli apps preview [prompt\|quit\|done\|doneQuiet]` | Safe preview of the prompt, the single-app quit prompt or the completion toasts. Choosing Update / Quit & update in the preview continues into a simulated progress run | No |
+| `push-cli apps preview progress [--stalled]` | The progress window on a simulated run (fake timings, nothing installed). `--stalled` shows the "PUSH stopped responding" state after about 10 seconds | No |
 
 Add `--dry-run` to any of these to see what would happen without doing it.
 
@@ -62,7 +63,8 @@ PUSH never installs an app update the user did not see coming.
 - **Nobody logged in** – there is no one to warn, so closed apps are updated and the command says so.
 - **Open apps** – PUSH never force-quits an app. In the prompt, open apps are marked **Open — quit to update** and the button stays **Update Closed Apps** (it becomes **Update Now** / **Update Apps** when every listed app is closed, and is hidden when every listed app is open). On the command line PUSH prints `CodeRunner is open — quit it and run this again (PUSH never force-quits apps)`.
 - **One open app** – when exactly one approved app has an update and it is open, the user sees `<App> needs to close to update` with **In 5 minutes** and **Quit & update**. Quit & update asks the app to quit the normal way (like choosing Quit in its menu: `NSRunningApplication.terminate`, never a force quit) and waits up to 30 seconds. If the app quits, PUSH updates it and reopens it. If it does not (for example because it is asking to save), PUSH leaves it open, installs nothing and reports that. **In 5 minutes** asks again five minutes later on a manual run (at most three times), or at the first scheduled check after five minutes.
-- **Completion toast** – after an update the user asked for, a toast says `CodeRunner updated to 4.6`.
+- **Progress window** – after **Update** / **Update Apps** / **Update Closed Apps** / **Quit & update** the prompt does not close: the same window shows the update until every app is patched (see [The progress window](#the-progress-window)). There is no separate completion toast then.
+- **Completion toast** – only when no progress window showed the result: `--no-prompt`, nobody logged in, quiet updates, or an older push-ui that cannot show progress. It says `CodeRunner updated to 4.6`.
 - **Quiet updates** – with `apps.autoUpdateClosed: true` (default `false`), *scheduled* runs update approved apps that are closed without a prompt and then show a toast: `Zoom updated to 6.4.0 · Ready next time you open it`. Manual `apps update` always asks.
 
 `apps update` ends with one summary line, for example `Summary: 1 updated · 0 deferred · 1 open · 0 failed`.
@@ -82,6 +84,38 @@ PUSH never installs an app update the user did not see coming.
 | 10 | Quit & update; the app did not quit within 30 seconds and was left open |
 
 Only 0 and 8 can lead to an install, and push-cli checks again that the app is closed before it installs.
+
+After 0 or 8, push-ui writes the receipt **and keeps running** (the window turns into the progress view). push-cli acts on the receipt, not on push-ui exiting: the popup controller (`runUIBlocking`) has always finished as soon as a valid receipt exists, so nothing about its visibility check, its timeout, codes 100/103 or the forced-restart logic changes for any popup. Once the choice is recorded, closing the window, **Done**, Esc, Cmd-Q or the controller folder disappearing never writes another receipt.
+
+## The progress window
+
+Approved design, in the same toast-style window as the prompt:
+
+- **Header** `Updating N apps` (or `Updating Microsoft Outlook` for one), `One at a time · 1 of 2 finished`.
+- **One row per app** with its own icon, name, `old → new` and a live state: `Waiting` · `Quitting…` · `Downloading 42%` with a bar (an indeterminate bar when the server gives no size) · `Verifying` · `Installing` · `Done ✓` (or `Already up to date`) · `Open — skipped` · `Not updated — PUSH tries again later` · `Failed — <short reason>`.
+- **Final state** `All done`, or `Updated 1 of 2` with a summary (`1 updated · 1 failed — left as they were`) and a single **Done** button. After Quit & update the app is reopened (as the user) before the final state, which then adds `Microsoft Outlook is open again.`
+- **Hiding.** While the run is going, the X button, Esc, Cmd-W and Cmd-Q only *hide* the window: the update keeps going and the window comes back by itself with the final state. The footnote says so: "You can keep working. Hide this window if you like — it comes back when the updates finish."
+- **Mid-swap.** While an app is in `Installing` (from the last "is it still closed?" check until the new copy is in place and verified) the X is disabled with the tooltip **Finishing the update…** and Esc/Cmd-W/Cmd-Q do nothing.
+- **Stalled.** If push-cli stops writing progress for more than 3 minutes (it dies, or hangs), the window says **PUSH stopped responding — Your apps were left as they were.** with a **Close** button. If an app was in `Installing` at that moment the text is instead `PUSH stopped while installing <App>. If <App> doesn't open, contact IT.` (PUSH can only promise the rollback when it was still running to do it.) A writer that comes back clears the stall.
+- **Batches.** A prompt lists at most three apps; the progress window shows exactly the apps of that prompt (open ones as `Open — skipped`). With more than three apps the next batch gets its own prompt as before, which then turns into its own progress window. One window for the whole run was not chosen: the user still decides per batch, and each window ends with its own result.
+
+### How push-ui gets progress (security)
+
+push-ui runs as the user; push-cli runs as root. The channel is one way, root → user, and read only:
+
+1. push-cli creates `/Library/Management/PUSH/progress` (root:wheel, 0755; every folder up to `/` must be root-owned and not group/other-writable) and picks a random session ID (a UUID). It passes only that ID to push-ui (`--progress-session <UUID>`).
+2. The user's choice still travels through the per-attempt receipt in the user-owned 0700 `push-ui-session-…` folder, as before. After Update / Quit & update the receipt also echoes the progress session; that is how push-cli knows the window will show the result (and skips the toast). A receipt from an older push-ui has no such field and everything behaves as before.
+3. push-cli writes `/Library/Management/PUSH/progress/<UUID>.json` (root:wheel, 0644): each write goes to a new temporary file in the same folder (`O_CREAT|O_EXCL|O_NOFOLLOW`, `fchmod 0644`, `fsync`) and is renamed over the old one, so the reader only ever sees a whole document. Every write has a higher `sequence`; push-cli rewrites the file every 15 seconds even when nothing changed (heartbeat), so long installer steps are never mistaken for a stall. Download percentages come from the URLSession delegate (bytes written / expected) and are written at most twice a second, only when the shown percentage changes.
+4. push-ui reads the file about twice a second with `OwnedFileRead` (`O_NOFOLLOW|O_NONBLOCK`, then `fstat`: regular file, owner root, one link, not group/other-writable, at most 16 KB) after checking that the folder is a real root-owned folder not writable by others. It ignores anything malformed, oversized, from another session, with a sequence that does not go up, with rows other than the prompt's apps, or with a row moving backwards (rows only move forward and a final state never changes).
+5. The document holds only app ids, names, versions, states, a percentage and short messages, for example:
+
+   ```json
+   {"version":1,"session":"0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9","sequence":12,"finished":false,
+    "rows":[{"id":"acme-notes","name":"Acme Notes","from":"2.3.0","to":"2.4.0","state":"downloading","percent":42}]}
+   ```
+
+   No paths or commands: failure messages that look like a path become `Couldn't finish — details are in the PUSH log`. push-ui never acts on the contents; it only displays them.
+6. push-cli still checks, as root, that the app is closed right before it replaces it (`requireClosed`), and reopens an app after Quit & update in the user's session, never as root. Progress files older than an hour are removed at the next prompt.
 
 ## The catalog
 
