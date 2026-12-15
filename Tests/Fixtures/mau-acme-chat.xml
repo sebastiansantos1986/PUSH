@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+  <dict>
+    <key>Application ID</key><string>ACMECHAT21</string>
+    <key>Title</key><string>Acme Chat</string>
+    <key>Update Version</key><string>26334.2006.5488.1498</string>
+    <key>Minimum OS</key><string>14.0</string>
+    <key>Location</key><string>https://downloads.acme.example/chat/26334.2006.5488.1498/AcmeChat_arm64_26276.505.5234.9924_to_26334.2006.5488.1498_BinaryDelta.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>ACMECHAT21</string>
+    <key>Title</key><string>Acme Chat</string>
+    <key>Update Version</key><string>26334.2006.5488.1498</string>
+    <key>Minimum OS</key><string>14.0</string>
+    <key>Location</key><string>https://downloads.acme.example/chat/26334.2006.5488.1498/AcmeChat.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>ACMECHAT21</string>
+    <key>Title</key><string>Acme Chat</string>
+    <key>Update Version</key><string>26340.100.1.1</string>
+    <key>Minimum OS</key><string>27.0</string>
+    <key>Location</key><string>https://downloads.acme.example/chat/26340.100.1.1/AcmeChat.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>ACMECHAT21</string>
+    <key>Title</key><string>Acme Chat</string>
+    <key>Update Version</key><string>99999.1-beta</string>
+    <key>Location</key><string>https://downloads.acme.example/chat/beta/AcmeChat.pkg</string>
+  </dict>
+  <dict>
+    <key>Application ID</key><string>ACMECHAT21</string>
+    <key>Title</key><string>Acme Chat</string>
+    <key>Update Version</key><string>26276.505.5234.9924</string>
+    <key>Location</key><string>https://downloads.acme.example/chat/26276.505.5234.9924/AcmeChat.pkg</string>
+  </dict>
+</array>
+</plist>

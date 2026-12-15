@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.1",
+  "catalogVersion": "2026.12.2",
   "entries": [
     {
       "id": "google-chrome",
@@ -189,13 +189,16 @@
       "verified": true,
       "source": {
         "type": "latestRedirect",
-        "url": "https://go.microsoft.com/fwlink/?linkid=2249065"
+        "url": "https://go.microsoft.com/fwlink/?linkid=2249065",
+        "versionFeed": "https://officecdnmac.microsoft.com/pr/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/0409TEAMS21.xml",
+        "versionFeedFormat": "microsoftAutoUpdateVersion"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "MSTeams"
       ],
-      "minimumOS": "12.0"
+      "minimumOS": "12.0",
+      "notes": "Latest version from the Microsoft AutoUpdate production channel (TEAMS21, Update Version); the downloaded package is still verified before installing."
     },
     {
       "id": "microsoft-onedrive",
@@ -257,14 +260,16 @@
       "verified": true,
       "source": {
         "type": "direct",
-        "url": "https://zoom.us/client/latest/ZoomInstallerIT.pkg"
+        "url": "https://zoom.us/client/latest/ZoomInstallerIT.pkg",
+        "versionFeed": "https://zoom.us/client/latest/ZoomInstallerIT.pkg",
+        "versionFeedFormat": "downloadRedirect"
       },
       "packageType": "pkg",
       "blockingProcesses": [
         "zoom.us"
       ],
       "minimumOS": "11.0",
-      "notes": "The package must declare the app version; otherwise PUSH refuses rather than risk a downgrade."
+      "notes": "Latest version read from the HTTPS URL Zoom's latest-download link redirects to (HEAD only). The package must declare the app version; otherwise PUSH refuses rather than risk a downgrade."
     },
     {
       "id": "slack",
@@ -609,13 +614,16 @@
       "source": {
         "type": "latestRedirect",
         "urlArm64": "https://central.github.com/deployments/desktop/desktop/latest/darwin-arm64",
-        "urlIntel": "https://central.github.com/deployments/desktop/desktop/latest/darwin"
+        "urlIntel": "https://central.github.com/deployments/desktop/desktop/latest/darwin",
+        "versionFeed": "https://api.github.com/repos/desktop/desktop/releases/latest",
+        "versionFeedFormat": "githubReleaseTag"
       },
       "packageType": "zip",
       "blockingProcesses": [
         "GitHub Desktop"
       ],
-      "minimumOS": "12.0"
+      "minimumOS": "12.0",
+      "notes": "Latest version from GitHub's releases API for desktop/desktop (tag release-x.y.z, cached per apps.latestCheckHours); the downloaded app is still verified before installing."
     },
     {
       "id": "sublime-text",

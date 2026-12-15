@@ -121,12 +121,23 @@ enum AppReleaseResolver {
             let latest = try AppUpdatePolicy.latest(appID: legacy, data: AppNetwork.fetch(feed, maxBytes: 1_048_576))
             return .init(short: latest, build: nil)
         }
-        let data = try AppNetwork.fetch(feed, maxBytes: Int64(AppVersionFeeds.maxBytes))
+        if format == .downloadRedirect {
+            // HEAD only: nothing is downloaded. The redirect target is read, never trusted.
+            let final = try AppNetwork.finalURL(feed)
+            guard let parsed = AppVersionFeeds.redirectVersion(finalURL: final, requested: feed) else {
+                throw AppInstallError("The vendor's download URL did not reveal a version; latest version unknown until download.")
+            }
+            return parsed
+        }
+        let accept: String? = format == .githubReleaseTag ? "application/vnd.github+json" : nil
+        let data = try AppNetwork.fetch(feed, maxBytes: Int64(AppVersionFeeds.maxBytes), accept: accept)
         let parsed: AppBundleVersion?
         switch format {
         case .edgeProducts: parsed = AppVersionFeeds.edge(data)
         case .microsoftAutoUpdate: parsed = AppVersionFeeds.microsoftAutoUpdate(data, osVersion: osVersion)
-        case .chromeVersionHistory, .mozillaProductDetails, .vscodeReleases: parsed = nil
+        case .microsoftAutoUpdateVersion: parsed = AppVersionFeeds.microsoftAutoUpdateVersion(data, osVersion: osVersion)
+        case .githubReleaseTag: parsed = AppVersionFeeds.githubReleaseTag(data)
+        case .chromeVersionHistory, .mozillaProductDetails, .vscodeReleases, .downloadRedirect: parsed = nil
         }
         guard let parsed else { throw AppInstallError("The vendor version document could not be read; latest version unknown until download.") }
         return parsed
