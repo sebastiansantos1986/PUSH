@@ -27,6 +27,8 @@ struct ManagedAppRecord: Codable {
     var sourceFingerprint: String?
     var comparedFingerprint: String?
     var comparedAt: Date?
+    /// A looked-up version whose download was not newer (see AppNotNewerPolicy).
+    var notNewer: AppServedMemory?
 }
 struct ManagedAppsState: Codable {
     var apps: [String:ManagedAppRecord] = [:]
@@ -541,6 +543,27 @@ struct AppUpdatesCommand {
             }
         }
 
+        // The lookup named a version the vendor's download did not deliver last time:
+        // do not offer it again until the lookup or the download changes.
+        if let memory = record.notNewer {
+            var hold = false
+            var decision = AppNotNewerPolicy.decide(target:record.target, memory:memory, now:Date(), ttl:ttl)
+            // A manual check looks at the download again (HEAD only) instead of waiting.
+            if forceLookup && decision == .hold { decision = .recheckDownload }
+            switch decision {
+            case .offer: record.notNewer = nil
+            case .hold: hold = true
+            case .recheckDownload:
+                let current = entry.source.downloadURL(arm64:machineIsAppleSilicon()).flatMap { AppNetwork.fingerprint($0) }
+                if AppNotNewerPolicy.downloadUnchanged(memory, currentFingerprint:current) {
+                    record.notNewer?.checkedAt = Date(); hold = true
+                } else { record.notNewer = nil }
+            }
+            if hold && AppBundleVersion.isUpgrade(.init(short:record.target, build:nil), over:installed.version) {
+                AppPatchState.mark(&record, .upToDate, AppNotNewerPolicy.detail(memory)); return nil
+            }
+        }
+
         let available: Bool
         if AppVersion(record.target) != nil {
             available = AppBundleVersion.isUpgrade(.init(short:record.target, build:nil), over:installed.version)
@@ -632,7 +655,7 @@ struct AppUpdatesCommand {
                 let new = try AppPatchEngine.update(entry:entry, installed:installed, installedTeam:installedTeam, release:resolved,
                                                     limits:AppPatchLimits.make(config:live.apps, entry:entry), osVersion:osVersion, progress:onStep)
                 record.installed = AppPatchState.displayVersion(new)
-                record.lastSuccess = Date(); record.retryAfter = nil; record.lastError = nil; record.firstSeen = nil; record.deadline = nil
+                record.lastSuccess = Date(); record.retryAfter = nil; record.lastError = nil; record.firstSeen = nil; record.deadline = nil; record.notNewer = nil
                 record.comparedFingerprint = resolved.fingerprint ?? record.sourceFingerprint; record.comparedAt = Date()
                 if AppVersion(record.target) == nil || AppBundleVersion.isUpgrade(new, over:.init(short:record.target, build:nil)) { record.target = record.installed }
                 AppPatchState.mark(&record, .upToDate, "Updated and publisher verified")
@@ -645,6 +668,14 @@ struct AppUpdatesCommand {
                     record.lastError = nil; record.retryAfter = nil
                     if AppVersion(record.target) == nil { record.target = record.installed }
                     AppPatchState.mark(&record, .upToDate, refusal.localizedDescription)
+                    if case let .notNewer(candidate, _) = refusal, AppVersion(record.target) != nil,
+                       AppBundleVersion.isUpgrade(.init(short:record.target, build:nil), over:installed.version) {
+                        // The lookup is ahead of the download: remember both so PUSH stops re-offering it.
+                        let fingerprint = release.flatMap { AppNetwork.fingerprint($0.url) }
+                        let memory = AppServedMemory(lookedUp:record.target, served:candidate, fingerprint:fingerprint, checkedAt:Date())
+                        record.notNewer = memory
+                        AppPatchState.mark(&record, .upToDate, AppNotNewerPolicy.detail(memory))
+                    }
                     result = .current
                     cliInfo(entry.name + ":", refusal.localizedDescription)
                 } else {
