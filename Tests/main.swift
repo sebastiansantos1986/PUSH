@@ -1014,4 +1014,5 @@ runShellSafetyChecks { ok, name in check(ok, name) }
 runPlatformParsingChecks { ok, name in check(ok, name) }
 runReviewFollowUpChecks { ok, name in check(ok, name) }
 runAppPatchingChecks(fixtures: URL(fileURLWithPath: "Tests/Fixtures"), scratch: root) { ok, name in check(ok, name) }
+runOSUpdateAuditChecks { ok, name in check(ok, name) }
 print("Passed \(count) safe regression checks. No macOS installation commands were executed.")

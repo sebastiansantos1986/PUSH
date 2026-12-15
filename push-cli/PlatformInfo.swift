@@ -28,6 +28,11 @@ var isMacOS11:        Bool { macOSMajor == 11 }
 // MARK: - Architecture
 
 func isAppleSilicon() -> Bool {
+    // uname reports x86_64 for a process translated by Rosetta, which would skip
+    // the volume-owner authorization that Apple silicon installers require.
+    // hw.optional.arm64 is 1 on Apple silicon whether or not this process is translated.
+    var arm64: Int32 = 0, size = MemoryLayout<Int32>.size
+    if sysctlbyname("hw.optional.arm64", &arm64, &size, nil, 0) == 0, arm64 == 1 { return true }
     var info = utsname(); uname(&info)
     return withUnsafeBytes(of: &info.machine) {
         String(bytes: $0.prefix(while: { $0 != 0 }), encoding: .ascii) ?? ""

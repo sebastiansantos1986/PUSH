@@ -161,7 +161,11 @@ func installationIsActive() -> Bool? {
 
 extension CLIDeferralState {
     /// Recover only demonstrably obsolete flags. A modern staged install still waits for a reboot.
-    mutating func recoverInstallation(running: String, boot: Double?, target: String, active: Bool?) -> String? {
+    /// A staged installation restarts the Mac within minutes (startosinstall,
+    /// softwareupdate --restart). The same boot still running a day later means
+    /// the restart never happened.
+    static let stalePendingInstallSeconds: TimeInterval = 24 * 3600
+    mutating func recoverInstallation(running: String, boot: Double?, target: String, active: Bool?, now: Date = Date()) -> String? {
         guard installStarted, active == false else { return nil }
         let intended = installTargetVersion ?? target
         if installCompleted && !intended.isEmpty && versionGTE(running, intended) {
@@ -183,6 +187,14 @@ extension CLIDeferralState {
         if installTargetVersion == nil && installBootTimestamp == nil && !ownerAlive {
             failInstallation()
             lastRecoveryMessage = "Recovered obsolete installation flags without staging metadata; no installer is active."
+            return lastRecoveryMessage
+        }
+        // Without this, a staging that never restarted kept "awaiting reboot
+        // verification" forever: no reminders, no enforcement, no retry.
+        if let started = installStartedAt, now.timeIntervalSince(started) >= Self.stalePendingInstallSeconds, !ownerAlive,
+           let previous = installBootTimestamp, let boot, abs(boot - previous) <= 1 {
+            failInstallation()
+            lastRecoveryMessage = "A staged installation did not restart within 24 hours and no installer is active; reminders and retries resume."
             return lastRecoveryMessage
         }
         return nil

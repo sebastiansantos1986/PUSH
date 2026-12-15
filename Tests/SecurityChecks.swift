@@ -497,3 +497,76 @@ func runReviewFollowUpChecks(_ check: (Bool, String) -> Void) {
     }
     check(SelfUpdatePolicy.packageIdentityRefusal(componentPackageInfos: [info], distribution: distribution, releaseVersion: "1.17.0", installedVersion: "1.17.0", allowReinstall: true) == nil, "--force reinstalls the same verified version only")
 }
+
+// MARK: - OS-update audit follow-ups (fix/os-update-audit)
+func runOSUpdateAuditChecks(_ check: (Bool, String) -> Void) {
+    // Mist runs as root: only a root-protected candidate is used, never a user-writable copy.
+    check(trustedMistBinary(candidates: ["/first/mist", "/second/mist"], protected: { $0 == "/second/mist" }) == "/second/mist",
+          "Mist discovery uses the first root-protected candidate")
+    check(trustedMistBinary(candidates: ["/first/mist", "/second/mist"], protected: { _ in false }) == nil,
+          "no root-protected Mist candidate means Mist is not executed")
+    let userOwned = FileManager.default.temporaryDirectory.appendingPathComponent("push-audit-mist-" + UUID().uuidString)
+    FileManager.default.createFile(atPath: userOwned.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+    defer { try? FileManager.default.removeItem(at: userOwned) }
+    if getuid() != 0 {
+        check(trustedMistBinary(candidates: [userOwned.path]) == nil, "a user-owned Mist binary is refused for root execution")
+    }
+
+    // Restart reminders: the popup command must be accepted by the launch protocol.
+    let auditUI = "/Library/Management/PUSH/push-ui.app/Contents/MacOS/push-ui"
+    let nudgeArgs = PopupLaunchProtocol.openArguments(command: UptimePopupCommand.nudge(uiPath: auditUI, configPath: "/Library/Management/PUSH/config.yaml", days: 15, remaining: 2), binary: auditUI, ready: "r", result: "s")
+    check(nudgeArgs != nil && nudgeArgs!.contains("rebootNudge") && nudgeArgs!.contains("--deferrals-remaining") && nudgeArgs!.contains("2"),
+          "restart warning popup command is accepted by the popup launch protocol")
+    let forceArgs = PopupLaunchProtocol.openArguments(command: UptimePopupCommand.force(uiPath: auditUI, configPath: "/Library/Management/PUSH/config.yaml", days: 21, timerSeconds: 600), binary: auditUI, ready: "r", result: "s")
+    check(forceArgs != nil && forceArgs!.contains("rebootForce") && forceArgs!.contains("600"),
+          "forced restart countdown popup command is accepted by the popup launch protocol")
+    check(UptimePopupCommand.restartAllowed(forceResult: 0) && ![1, 2, 99, 100, 101, -1].contains(where: { UptimePopupCommand.restartAllowed(forceResult: Int32($0)) }),
+          "a forced restart requires the countdown popup's own completion result")
+    check(UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 600) == 15 && UptimePopupCommand.forceTimeoutMinutes(timerSeconds: 3600) == 65,
+          "the popup controller outlives the configured restart countdown")
+
+    // DDM coexistence: read the macOS 14+ persistence layout and ignore stale declarations.
+    func plistData(_ object: Any) -> Data { (try? PropertyListSerialization.data(fromPropertyList: object, format: .xml, options: 0)) ?? Data() }
+    let modernDDM = plistData(["SUCorePersistedStatePolicyFields": ["Declarations": [
+        "com.example.su.a": ["TargetOSVersion": "26.1", "TargetLocalDateTime": "2026-12-20T17:00:00"],
+        "com.example.su.b": ["TargetOSVersion": "26.2", "TargetBuildVersion": "25C56"]]]])
+    check(ddmTargetVersion(plist: modernDDM) == "26.2", "DDM target is read from the nested macOS 14+ declaration state")
+    check(ddmTargetVersion(plist: plistData(["TargetOSVersion": "15.7.3"])) == "15.7.3", "legacy flat DDM target remains readable")
+    check(ddmTargetVersion(plist: plistData(["Declarations": [["TargetOSVersion": "not-a-version"]]])) == nil && ddmTargetVersion(plist: Data("junk".utf8)) == nil,
+          "invalid DDM state never yields a target")
+    check(ddmTargetVersion(plist: plistData(["Wrapped": plistData(["TargetOSVersion": "26.3"])])) == "26.3", "DDM target inside embedded plist data is found")
+    let ddmFiles = ["/modern": modernDDM, "/legacy": plistData(["TargetOSVersion": "26.0"])]
+    check(ddmPendingTarget(running: "26.1", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == "26.2", "PUSH steps aside for a newer DDM target")
+    check(ddmPendingTarget(running: "26.2", paths: ["/modern", "/legacy"], read: { ddmFiles[$0] }) == nil, "a stale DDM declaration for an installed version does not silence PUSH")
+    check(ddmPendingTarget(running: "26.1", paths: ["/missing"], read: { ddmFiles[$0] }) == nil, "no DDM state means no step-aside")
+
+    // Background "non-system" installs must never pick restart/shutdown/macOS items.
+    let quietListing = """
+    Software Update Tool
+
+    Finding available software
+    Software Update found the following new or updated software:
+    * Label: Safari18.2-18.2
+    \tTitle: Safari, Version: 18.2, Size: 140000KiB, Recommended: YES,
+    * Label: macOS Tahoe 26.2-25C56
+    \tTitle: macOS Tahoe 26.2, Version: 26.2, Size: 3000000KiB, Recommended: YES, Action: restart,
+    * Label: Firmware Update-1.0
+    \tTitle: Firmware Update, Version: 1.0, Size: 1000KiB, Recommended: YES, Action: shut down,
+    * Label: Command Line Tools for Xcode-26.2
+    \tTitle: Command Line Tools for Xcode, Version: 26.2, Size: 900000KiB, Recommended: YES,
+    """
+    check(quietInstallableLabels(quietListing) == ["Safari18.2-18.2", "Command Line Tools for Xcode-26.2"],
+          "silent background installs exclude restart, shutdown and macOS items")
+
+    // A staged install that never restarted must not block the campaign forever.
+    var stalePending = CLIDeferralState()
+    stalePending.beginInstallation(target: "26.2", running: "26.1", boot: 100)
+    stalePending.installOwnerPID = nil
+    let staleStart = stalePending.installStartedAt ?? Date()
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: staleStart.addingTimeInterval(2 * 3600)) == nil && stalePending.installStarted,
+          "a recently staged installation keeps waiting for its restart")
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: true, now: staleStart.addingTimeInterval(25 * 3600)) == nil && stalePending.installStarted,
+          "an active installer keeps an old staged installation pending")
+    check(stalePending.recoverInstallation(running: "26.1", boot: 100, target: "26.2", active: false, now: staleStart.addingTimeInterval(25 * 3600)) != nil && !stalePending.installStarted && !stalePending.installCompleted,
+          "a staged installation that never restarted within 24 hours is released for retry")
+}

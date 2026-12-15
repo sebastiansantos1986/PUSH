@@ -13,29 +13,35 @@ struct UpdateRecoveryView:View {
     private var remaining:Int {notice.remaining(at:now)}
     private var clock:String {String(format:"%02d:%02d",remaining/60,remaining%60)}
     var body:some View {
-        PopupCard(width:CGFloat(ctx.config.ui.popupWidth)) {
-            PopupHeader(config:ctx.config,subtitle:"Update attempt needs attention",urgent:true)
-            PushDivider()
-            VStack(alignment:.leading,spacing:18) {
-                Label("The update could not be completed",systemImage:"exclamationmark.triangle.fill").font(.title3.bold()).foregroundStyle(.orange)
-                Text(notice.reason).fixedSize(horizontal:false,vertical:true)
-                LabeledContent("Required macOS",value:notice.target)
-                Text(notice.explanation).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                if notice.automatic,notice.retryAt != nil {
-                    VStack(spacing:6) {
-                        Text("Next guarded attempt in").font(.caption).foregroundStyle(.secondary)
-                        Text(clock).font(.system(size:38,weight:.semibold,design:.monospaced)).foregroundStyle(ctx.config.accentColor)
-                        Text("Closing this notice does not restart the clock.").font(.caption).foregroundStyle(.secondary)
-                    }.frame(maxWidth:.infinity).padding(16).background(ctx.config.accentColor.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius:12))
-                } else {Label("IT action or an explicit retry may be needed. No automatic countdown bypasses this condition.",systemImage:"person.crop.circle.badge.exclamationmark").font(.caption).foregroundStyle(.secondary)}
-                ITContactStrip(config:ctx.config)
-            }.padding(22)
-            PushDivider()
+        PushPanel(width:ctx.panelWidth,surface:ctx.panelSurface,showTrafficLights:true,accessibilityName:PushBrand.appName(ctx.config)) {
+            PanelHeader(config:ctx.config,title:"The update could not be completed",symbol:"exclamationmark.triangle.fill",tone:.amber)
+            ChipRow {
+                Chip(text:"Update attempt needs attention",symbol:"exclamationmark.circle.fill",tone:.amber)
+            }
+            Text(notice.reason).font(.system(size:14)).pushWrap()
             HStack {
-                Button("Close") {ctx.exit(.dismiss)}.buttonStyle(PushSecondaryButtonStyle())
+                Text("Required macOS").font(.system(size:12,weight:.medium)).pushSecondary()
                 Spacer()
-                Button("Update now") {ctx.exit(.install)}.buttonStyle(PushPrimaryButtonStyle(color:ctx.config.accentColor)).keyboardShortcut(.return)
-            }.padding(20)
+                Text(notice.target).font(.system(size:13,weight:.semibold))
+            }.accessibilityElement(children:.combine)
+            Text(notice.explanation).font(.system(size:13)).pushSecondary().pushWrap()
+            if notice.automatic,notice.retryAt != nil {
+                VStack(spacing:6) {
+                    Text("Next guarded attempt in").font(.system(size:12,weight:.medium)).pushSecondary()
+                    Text(clock).font(.system(size:38,weight:.semibold,design:.rounded)).monospacedDigit()
+                    Text("Closing this notice does not restart the clock.").font(.system(size:12)).pushSecondary()
+                }.frame(maxWidth:.infinity).padding(16).background(RoundedRectangle(cornerRadius:14,style:.continuous).fill(Color.primary.opacity(0.06)))
+                .accessibilityElement(children:.combine)
+            } else {
+                Label("IT action or an explicit retry may be needed. No automatic countdown bypasses this condition.",systemImage:"person.crop.circle.badge.exclamationmark")
+                    .font(.system(size:12)).pushSecondary().pushWrap()
+            }
+            ITContactStrip(config:ctx.config)
+            ButtonBar {
+                Button("Close") {ctx.exit(.dismiss)}.buttonStyle(SecondaryButtonStyle())
+            } trailing: {
+                Button("Update now") {ctx.exit(.install)}.buttonStyle(PrimaryButtonStyle(color:ctx.config.pushPrimary)).keyboardShortcut(.return)
+            }
         }
         .onReceive(tick){date in
             now=date

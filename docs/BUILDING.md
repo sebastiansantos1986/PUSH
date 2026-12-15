@@ -34,6 +34,34 @@ Tests use fixtures and in-memory request/signature backends. They do not install
 
 Some restricted build hosts require the optional `PUSH_MACRO_SANDBOX_WORKAROUND=1` compiler setting used by the local build workflow. It changes compiler invocation only; it is not a client security setting.
 
+## Preview the prompt design
+
+The prompts use the shared design system in `push-ui/DesignSystem.swift` (glass panel, tone tiles, chips, postpone meter, countdown ring, 44pt buttons). Light and dark appearance follow the system. App update rows show each app's own icon, read from the Mac at runtime; PUSH bundles no third-party artwork.
+
+Build the debug apps without signing:
+
+```bash
+xcodebuild -project PUSH.xcodeproj -scheme PUSH-All -configuration Debug \
+    -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+Open the gallery of every prompt (switch Light/Dark and frosted/solid in its toolbar). Its buttons and countdowns only print to the console:
+
+```bash
+open build/DerivedData/Build/Products/Debug/PreviewHost.app
+```
+
+Show one real prompt window with sample data. `--manual-test` keeps Esc and Cmd+Q available, and push-ui only reports the button as its exit status; nothing is installed or restarted:
+
+```bash
+UI=build/DerivedData/Build/Products/Debug/push-ui.app/Contents/MacOS/push-ui
+"$UI" --state softNudge --config docs/preview-config.yaml --deferrals 2 --manual-test; echo "exit $?"
+```
+
+States: `toast appUpdates entraRegistration softNudge hardBlock preflightPower preflightDisk downloading installing rebooting compliant error rebootNudge rebootForce updateRecovery`. Useful extras: `--forced` (hardBlock), `--download-progress 0.62 --download-subtitle "7.4 of 12 GB · About 6 min left"`, `--uptime-days 21 --timer-seconds 120` (rebootForce), `--restart-prepared` (rebooting), `--background-style solid`. The password prompt is disabled by policy in this build and is shown only in the gallery.
+
+The look is driven by the existing keys: `ui.popupBackgroundStyle` (`frosted` gives the glass panel), `ui.popupOpacityPercent`, `ui.popupWidth` (default 440), `toast.width` (default 380), `ui.orgName` (header eyebrow; blank shows "Your IT Team"), `ui.accentColorHex` (primary buttons; the stock #0A84FF is drawn as #0A5FD8 for contrast) and `ui.logoPath` / `ui.sfSymbolName` (small mark beside the eyebrow and the toast icon).
+
 ## Before distributing
 
 - Expand the final package and verify installed CLI/UI versions, code signatures and the embedded client bytes.

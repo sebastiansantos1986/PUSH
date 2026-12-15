@@ -826,8 +826,8 @@ struct InstallWorkflow {
     }
 
     private func findMistCLI() -> String? {
-        ["/usr/local/bin/mist", "/opt/homebrew/bin/mist"]
-            .first { FileManager.default.fileExists(atPath: $0) && (selfService == nil || selfServiceProtectedPath($0,executable:true)) }
+        // Mist runs as root here: campaigns and Self Service both require a root-protected binary.
+        trustedMistBinary()
     }
 
     /// Unified credential resolution for every install path.
@@ -987,7 +987,7 @@ struct SelfServiceUpgradeCommand {
         }else{
             let support=AppleHardwareReader.assessment(target:"\(major).0")
             guard support.state != .unsupported else {cliError("This Mac does not support the selected generation. Contact IT for replacement review.");exit(1)}
-            guard let mist=["/usr/local/bin/mist","/opt/homebrew/bin/mist"].first(where:{selfServiceProtectedPath($0,executable:true)}) else {cliError("IT must deploy the approved Mist CLI prerequisite for compatible major-upgrade discovery.");exit(1)}
+            guard let mist=trustedMistBinary() else {cliError("IT must deploy the approved Mist CLI prerequisite for compatible major-upgrade discovery.");exit(1)}
             do{candidates=try compatibleMistUpdates(binary:mist,current:current)}catch{cliError("Compatible installer discovery failed. Retry in Self Service or contact IT.");exit(1)}
         }
         guard let selected=SelfServiceOfferPolicy.latest(major:major,running:current,updates:candidates) else {
@@ -1025,4 +1025,14 @@ func selfServiceProtectedPath(_ path:String,executable:Bool=false)->Bool {
         }
     }
     return !executable || FileManager.default.isExecutableFile(atPath:resolved)
+}
+
+/// Mist CLI locations PUSH will consider. Mist always runs as root (catalog
+/// discovery and installer downloads), so a copy is used only when the binary and
+/// every parent folder are root-owned and not group/other-writable. A Homebrew copy
+/// under a user-owned prefix (/opt/homebrew, or an Intel /usr/local owned by an
+/// admin user) is refused instead of being executed as root.
+let mistCandidatePaths=["/usr/local/bin/mist","/opt/homebrew/bin/mist"]
+func trustedMistBinary(candidates:[String]=mistCandidatePaths,protected:(String)->Bool={selfServiceProtectedPath($0,executable:true)})->String? {
+    candidates.first(where:protected)
 }

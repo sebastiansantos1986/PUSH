@@ -323,9 +323,10 @@ Config can be controlled with:
         let timer = Int(argValue("--timer", in: rest) ?? "") ?? config.uptime.forceTimerSeconds
         let status = runRebootPopup(state: "rebootForce",
                                     args: ["--uptime-days", "\(days)",
-                                           "--timer-seconds", "\(timer)"])
+                                           "--timer-seconds", "\(timer)"],
+                                    timeoutMinutes: UptimePopupCommand.forceTimeoutMinutes(timerSeconds: timer))
         cliLog("[Reboot] Force popup exited with code \(status)")
-        if rest.contains("--restart") {
+        if rest.contains("--restart") && UptimePopupCommand.restartAllowed(forceResult: status) {
             UptimeCheck.performRestart()
         } else {
             cliSuccess("Force popup completed")
@@ -370,8 +371,8 @@ Config can be controlled with:
         UptimeCheck.performRestart()
     }
 
-    private func runRebootPopup(state: String, args popupArgs: [String]) -> Int32 {
-        guard let user = consoleUser() else {
+    private func runRebootPopup(state: String, args popupArgs: [String], timeoutMinutes: Int = 15) -> Int32 {
+        guard consoleUser() != nil else {
             cliError("No console user is logged in; cannot show reboot popup.")
             exit(1)
         }
@@ -387,9 +388,10 @@ Config can be controlled with:
 
         shell("pkill -x push-ui 2>/dev/null || true")
         Thread.sleep(forTimeInterval: 0.3)
-        let extra = popupArgs.joined(separator: " ")
-        let cmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state \(state) --config \"\(cfgPath)\" \(extra)"
-        return runUIBlocking(cmd)
+        // runUIBlocking adds launchctl/sudo/open itself and refuses any command that
+        // does not start with the popup binary, so pass only the popup's own arguments.
+        let cmd = UptimePopupCommand.command(uiPath: uiPath, state: state, configPath: cfgPath, extra: popupArgs)
+        return runUIBlocking(cmd, timeoutMinutes: timeoutMinutes)
     }
 
     private func overrideDays() -> Int? {
@@ -407,4 +409,25 @@ Config can be controlled with:
         if date == .distantFuture { return "Never" }
         return ISO8601DateFormatter().string(from: date)
     }
+}
+
+/// Popup commands for the restart-reminder states. Earlier builds prefixed
+/// "launchctl asuser … sudo -u …", which PopupLaunchProtocol refuses, so the
+/// warning never appeared and the scheduled force path restarted without one.
+enum UptimePopupCommand {
+    static func command(uiPath: String, state: String, configPath: String, extra: [String]) -> String {
+        ([shellArgument(uiPath), "--state", state, "--config", shellArgument(configPath)] + extra.map(shellArgument)).joined(separator: " ")
+    }
+    static func nudge(uiPath: String, configPath: String, days: Int, remaining: Int) -> String {
+        command(uiPath: uiPath, state: "rebootNudge", configPath: configPath, extra: ["--uptime-days", String(days), "--deferrals-remaining", String(remaining)])
+    }
+    static func force(uiPath: String, configPath: String, days: Int, timerSeconds: Int) -> String {
+        command(uiPath: uiPath, state: "rebootForce", configPath: configPath, extra: ["--uptime-days", String(days), "--timer-seconds", String(timerSeconds)])
+    }
+    /// The controller must outlive the visible countdown.
+    static func forceTimeoutMinutes(timerSeconds: Int) -> Int {
+        max(15, min(24 * 60, max(0, timerSeconds) / 60 + 5))
+    }
+    /// Only an acknowledged Restart Now / completed countdown (exit 0) restarts.
+    static func restartAllowed(forceResult: Int32) -> Bool { forceResult == 0 }
 }

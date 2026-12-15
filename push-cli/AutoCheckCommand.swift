@@ -87,8 +87,11 @@ struct AutoCheckCommand {
             }
             if !checkOnly && health.installCompleted && !oldState.installCompleted {
                 if oldState.installOrigin != "selfService" {NotificationManager(config:config).notifyInstallComplete(version:current,previousVersion:oldState.lastSeenVersion)}
-                if FileManager.default.isExecutableFile(atPath: config.jamf.binaryPath) {
-                    _ = runDirect(config.jamf.binaryPath, ["recon"])
+                // Same rule as the EA report: only a root-protected jamf binary runs as root.
+                if trustedEntraBinary(config.jamf.binaryPath) {
+                    _ = runDirect(config.jamf.binaryPath, ["recon"], discardStderr: true)
+                } else if !config.jamf.binaryPath.isEmpty {
+                    cliLog("[Jamf] Inventory update skipped: jamf.binaryPath is not a root-protected jamf binary")
                 }
             }
         }
@@ -558,13 +561,12 @@ struct AutoCheckCommand {
             succeeded = true
         } catch { issues.append("Apple Software Update: \(error.localizedDescription)") }
         if config.auto.useMist {
-            let candidates = ["/usr/local/bin/mist", "/opt/homebrew/bin/mist"]
-            if let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            if let binary = trustedMistBinary() {
                 do {
                     updates += try compatibleMistUpdates(binary: binary, current: currentMacOSVersion())
                     succeeded = true
                 } catch { issues.append("Mist: \(error.localizedDescription)") }
-            } else { issues.append("Optional mist-cli is missing; only Apple Software Update was checked.") }
+            } else { issues.append("Optional mist-cli is missing or not root-protected; only Apple Software Update was checked.") }
         }
         var state = loadState()
         if succeeded { state.lastDiscoveryDate = Date() }
@@ -616,15 +618,11 @@ struct AutoCheckCommand {
             .sorted { !versionGTE($0.version, $1.version) }.last
     }
 
+    /// Target of an active Apple declarative (DDM) software-update enforcement
+    /// that this Mac has not reached yet. A stale declaration for a version
+    /// already installed does not make PUSH step aside.
     private func detectDDMVersion() -> String? {
-        let path = "/Library/Updates/declarative/softwareupdate.plist"
-        guard FileManager.default.fileExists(atPath: path),
-              let data  = FileManager.default.contents(atPath: path),
-              let plist = try? PropertyListSerialization.propertyList(
-                              from: data, format: nil) as? [String: Any],
-              let ver   = plist["TargetOSVersion"] as? String
-        else { return nil }
-        return ver
+        ddmPendingTarget(running: currentMacOSVersion())
     }
 
     private func sendWebhook(config: CLIConfig, update: DetectedUpdate, deadline: String) {
@@ -642,6 +640,83 @@ struct AutoCheckCommand {
         URLSession.shared.dataTask(with: req) { _,_,_ in sema.signal() }.resume()
         sema.wait()
     }
+}
+
+/// `softwareupdate --list` items that may be installed silently in the
+/// background: no restart, shutdown or halt action, and never a macOS item.
+/// Firmware/OS items that need a shutdown were previously treated as
+/// "non-system" because only "Action: restart" was excluded.
+func quietInstallableLabels(_ output: String) -> [String] {
+    var labels: [String] = []
+    var current = ""
+    var disruptive = false
+    func flush() {
+        if !current.isEmpty && !disruptive && !current.hasPrefix("-") && !current.lowercased().hasPrefix("macos") { labels.append(current) }
+    }
+    for line in output.components(separatedBy: "\n") {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("* Label:") {
+            flush()
+            current = String(trimmed.dropFirst("* Label:".count)).trimmingCharacters(in: .whitespaces)
+            disruptive = false
+        } else if !current.isEmpty {
+            let lower = trimmed.lowercased()
+            if lower.contains("action: restart") || lower.contains("action: shut down") || lower.contains("action: shutdown")
+                || lower.contains("action: halt") || lower.hasPrefix("title: macos") {
+                disruptive = true
+            }
+        }
+    }
+    flush()
+    return labels
+}
+
+// MARK: - Declarative software-update enforcement (DDM)
+
+/// Where macOS keeps declarative software-update enforcement state. The first
+/// path is the one macOS 14+ writes (SUCorePersistedStatePolicyFields →
+/// Declarations → … → TargetOSVersion); the second is the path earlier PUSH
+/// builds read and is kept as a fallback.
+let ddmSoftwareUpdateStatePaths = [
+    "/private/var/db/softwareupdate/SoftwareUpdateDDMStatePersistence.plist",
+    "/Library/Updates/declarative/softwareupdate.plist",
+]
+
+/// Highest valid TargetOSVersion anywhere in a DDM state property list,
+/// including nested dictionaries, arrays and embedded property-list data.
+func ddmTargetVersion(plist data: Data) -> String? {
+    guard data.count <= 4_194_304,
+          let root = try? PropertyListSerialization.propertyList(from: data, format: nil) else { return nil }
+    var found: [String] = []
+    func walk(_ value: Any, depth: Int) {
+        guard depth < 16 else { return }
+        if let dict = value as? [String: Any] {
+            for (key, item) in dict {
+                if key == "TargetOSVersion", let text = item as? String,
+                   numericOSVersion(text.trimmingCharacters(in: .whitespaces)) != nil {
+                    found.append(text.trimmingCharacters(in: .whitespaces))
+                } else { walk(item, depth: depth + 1) }
+            }
+        } else if let list = value as? [Any] {
+            for item in list { walk(item, depth: depth + 1) }
+        } else if let nested = value as? Data, nested.count <= 1_048_576,
+                  let inner = try? PropertyListSerialization.propertyList(from: nested, format: nil) {
+            walk(inner, depth: depth + 1)
+        }
+    }
+    walk(root, depth: 0)
+    return found.max { !versionGTE($0, $1) }
+}
+
+/// DDM target that is newer than the running macOS, read only from root-owned
+/// regular files (no symlinks).
+func ddmPendingTarget(running: String, paths: [String] = ddmSoftwareUpdateStatePaths,
+                      read: (String) -> Data? = { OwnedFileRead.read($0, ownerUID: 0, maxBytes: 4_194_304) }) -> String? {
+    for path in paths {
+        guard let data = read(path), let target = ddmTargetVersion(plist: data) else { continue }
+        if !versionGTE(running, target) { return target }
+    }
+    return nil
 }
 
 // MARK: - CLIConfig YAML serializer (minimal, only fields we need to update)
@@ -712,7 +787,7 @@ extension AutoCheckCommand {
 
         case .showWarning(let days, let remaining):
             // Need a console user to show UI to
-            guard let user = consoleUser() else {
+            guard consoleUser() != nil else {
                 cliLog("[Uptime] Warning needed but no console user — will retry next run")
                 return
             }
@@ -721,8 +796,10 @@ extension AutoCheckCommand {
             guard FileManager.default.fileExists(atPath: uiPath) else { return }
 
             cliLog("[Uptime] Showing warning popup (uptime=\(days)d, deferrals remaining=\(remaining))")
-            // Block on the popup — exit code 0 = restart now, 1 = later
-            let cmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state rebootNudge --config \"\(cfgPath)\" --uptime-days \(days) --deferrals-remaining \(remaining)"
+            // Block on the popup — exit code 0 = restart now, 1 = later.
+            // runUIBlocking adds the launchctl/sudo/open wrapper itself; the command
+            // must start with the popup binary or PopupLaunchProtocol refuses it.
+            let cmd = UptimePopupCommand.nudge(uiPath: uiPath, configPath: cfgPath, days: days, remaining: remaining)
             let status = runUIBlocking(cmd)
 
             switch Int(status) {
@@ -736,7 +813,7 @@ extension AutoCheckCommand {
             }
 
         case .showForce(let days, let timer):
-            guard let user = consoleUser() else {
+            guard consoleUser() != nil else {
                 cliLog("[Uptime] Force needed but no console user — will retry next run")
                 return
             }
@@ -745,12 +822,17 @@ extension AutoCheckCommand {
             guard FileManager.default.fileExists(atPath: uiPath) else { return }
 
             cliLog("[Uptime] Showing FORCE popup (uptime=\(days)d, timer=\(timer)s)")
-            let cmd = "launchctl asuser \(user.uid) sudo -u \"\(user.name)\" \"\(uiPath)\" --state rebootForce --config \"\(cfgPath)\" --uptime-days \(days) --timer-seconds \(timer)"
-            let status = runUIBlocking(cmd)
+            let cmd = UptimePopupCommand.force(uiPath: uiPath, configPath: cfgPath, days: days, timerSeconds: timer)
+            let status = runUIBlocking(cmd, timeoutMinutes: UptimePopupCommand.forceTimeoutMinutes(timerSeconds: timer))
 
-            // Force popup either: returns 0 when user clicked Restart Now,
-            // OR returns when the countdown reaches zero (also exit 0).
-            // Either way, we trigger restart.
+            // The force popup returns 0 when the user clicks Restart Now or its
+            // countdown reaches zero. Any other result means the countdown was
+            // never confirmed visible (launch refused, no window, timeout): do not
+            // restart a Mac whose user was never warned; retry on the next run.
+            guard UptimePopupCommand.restartAllowed(forceResult: status) else {
+                cliWarning("[Uptime] Force popup was not confirmed (exit \(status)); no restart. Will retry next run.")
+                return
+            }
             cliLog("[Uptime] Force popup completed (exit \(status)) — triggering restart")
             UptimeCheck.performRestart()
         }
@@ -787,28 +869,9 @@ extension AutoCheckCommand {
         }
     }
 
-    /// Mirror of ExtrasCommand.parseNonSystemLabels — duplicated here to keep
-    /// AutoCheck self-contained. If we ever refactor, fold these together.
+    /// Labels safe to install silently; see quietInstallableLabels.
     private func parseNonSystemLabels(_ output: String) -> [String] {
-        var labels: [String] = []
-        var current = ""
-        var requiresRestart = false
-        for line in output.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("* Label:") {
-                // Flush previous candidate
-                if !current.isEmpty && !requiresRestart { labels.append(current) }
-                current = trimmed
-                    .replacingOccurrences(of: "* Label:", with: "")
-                    .trimmingCharacters(in: .whitespaces)
-                requiresRestart = false
-            } else if trimmed.lowercased().contains("action: restart") {
-                requiresRestart = true
-            }
-        }
-        // Final candidate
-        if !current.isEmpty && !requiresRestart { labels.append(current) }
-        return labels
+        quietInstallableLabels(output)
     }
 }
 

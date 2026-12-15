@@ -101,6 +101,8 @@
         SNOTFPV = {isa = PBXBuildFile; fileRef = SNOTF; };
         SNOTPUI = {isa = PBXBuildFile; fileRef = SNOTP; };
         HWCFCL = {isa = PBXBuildFile; fileRef = HWCF; };
+        DSGNUI = {isa = PBXBuildFile; fileRef = DSGNF; };
+        DSGNPV = {isa = PBXBuildFile; fileRef = DSGNF; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -170,6 +172,7 @@
         PEXF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/PopupExperiencePolicy.swift; sourceTree = SOURCE_ROOT; };
         HWF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppleHardwarePolicy.swift; sourceTree = SOURCE_ROOT; };
         HWRF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/AppleHardwareReader.swift; sourceTree = SOURCE_ROOT; };
+        DSGNF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
         SNOTF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneNoticeView.swift; sourceTree = "<group>"; };
         SNOTP = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandaloneNoticePresenter.swift; sourceTree = "<group>"; };
         HWCF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardwareAndNotices.swift; sourceTree = "<group>"; };
@@ -281,7 +284,7 @@
 				F104 /* SharedComponents.swift */,
 				F105 /* PopupViews.swift */,
 				F106 /* PUSH.icns */,
-                WALLUF1, RECV001, STATUSF1, MJD_VIEW, MJD_PRES, SNOTF, SNOTP,
+                WALLUF1, RECV001, STATUSF1, MJD_VIEW, MJD_PRES, SNOTF, SNOTP, DSGNF,
 			);
 			path = "push-ui";
 			sourceTree = "<group>";
@@ -427,7 +430,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 SS01, APPPOLUI,
-                PEXFUI, HWFUI, HWRFUI, SNOTFUI, SNOTPUI, MJD_PUI, MJD_VUI, MJD_PRUI, VUI0001, STATUSUI, STATUSCF, RECUI01, RSHUI01, USHUI01,
+                PEXFUI, HWFUI, HWRFUI, SNOTFUI, SNOTPUI, MJD_PUI, MJD_VUI, MJD_PRUI, VUI0001, STATUSUI, STATUSCF, RECUI01, RSHUI01, USHUI01, DSGNUI,
                 WALLU01,
 				U101 /* main.swift in Sources */,
 				U102 /* UIConfig.swift in Sources */,
@@ -485,7 +488,7 @@
 			buildActionMask = 2147483647;
 			files = (
                 SS03, APPPOLPV,
-                PEXFPV, HWFPV, HWRFPV, SNOTFPV, MJD_PPV, MJD_VPV, VPREV01, RECUI02, RSHPV01, USHPV01,
+                PEXFPV, HWFPV, HWRFPV, SNOTFPV, MJD_PPV, MJD_VPV, VPREV01, RECUI02, RSHPV01, USHPV01, DSGNPV,
 				U301 /* PreviewApp.swift in Sources */,
 				U302 /* UIConfig.swift in Sources */,
 				U303 /* UIState.swift in Sources */,

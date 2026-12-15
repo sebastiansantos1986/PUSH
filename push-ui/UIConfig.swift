@@ -39,7 +39,7 @@ struct UIConfig {
         var accentColorHex:          String = "#0A84FF"
         var logoPath:                String = ""
         var sfSymbolName:            String = ""
-        var popupWidth:              Int    = 540
+        var popupWidth:              Int    = 440   // approved panel width; IT can override
         var popupBackgroundStyle:    String = "solid"
         var popupOpacityPercent:     Int    = 85
         var itContactEmail:          String = ""
@@ -78,7 +78,7 @@ struct UIConfig {
 
     struct ToastCfg {
         var position:           String = "topRight"
-        var width:              Int    = 420
+        var width:              Int    = 380   // notification-style toast card
         var screenMargin:       Int    = 16
         var cornerRadius:       Int    = 16
         var autoDismissSeconds: Int?   = nil   // nil = no auto-dismiss
@@ -195,7 +195,7 @@ struct UIConfig {
             cfg.ui.sfSymbolName             = str(u, "sfSymbolName", "")
             cfg.ui.popupBackgroundStyle = str(u, "popupBackgroundStyle", "solid")
             cfg.ui.popupOpacityPercent = min(100, max(55, int(u, "popupOpacityPercent", 85)))
-            cfg.ui.popupWidth               = int(u, "popupWidth", 500)
+            cfg.ui.popupWidth               = int(u, "popupWidth", 440)
             cfg.ui.itContactEmail           = str(u, "itContactEmail", "")
             cfg.ui.itContactPhone           = str(u, "itContactPhone", "")
             cfg.ui.helpURL                  = str(u, "helpURL", "")
@@ -221,7 +221,7 @@ struct UIConfig {
 
         if let t = root["toast"] as? [String: Any] {
             cfg.toast.position           = str(t,  "position",           "topRight")
-            cfg.toast.width              = int(t,  "width",              360)
+            cfg.toast.width              = int(t,  "width",              380)
             cfg.toast.screenMargin       = int(t,  "screenMargin",       16)
             cfg.toast.cornerRadius       = int(t,  "cornerRadius",       16)
             cfg.toast.showCloseButton    = boo(t,  "showCloseButton",    true)
@@ -357,10 +357,10 @@ extension UIConfig {
         cfg.update.maxDeferrals         = 3
         cfg.update.deadline             = ISO8601DateFormatter()
             .string(from: Date().addingTimeInterval(5 * 86400))
-        cfg.ui.appName                  = "PUSH — Software Update"
-        cfg.ui.orgName                  = "Your Organization"
-        cfg.ui.itContactEmail           = "it@yourorg.com"
-        cfg.ui.itContactPhone           = "1-512-555-0100"
+        cfg.ui.appName                  = "PUSH"
+        cfg.ui.orgName                  = ""          // eyebrow shows "Your IT Team"
+        cfg.ui.itContactEmail           = "help@acme.example"
+        cfg.ui.itContactPhone           = "555-0100"
         cfg.ui.accentColorHex           = "#0A84FF"
         cfg.ui.minorMessage             = "A required macOS security update is available.\n\nThis update includes:\n- Critical security patches\n- Performance improvements\n- Bug fixes for Safari and Mail"
         cfg.preflight.powerCheckTimeoutMinutes = 5
