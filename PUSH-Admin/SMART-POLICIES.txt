@@ -52,8 +52,28 @@ Late Macs stay overdue:
   newest release. Deferrals already used still count; a Mac past its deadline keeps
   its deferral budget exhausted. push-cli status shows, for example,
   "Deadline: 2026-12-22T23:49:29Z (carried over - 27.2.1 was not installed by its deadline)".
-  To give a late Mac more time, set a later update.deadline AND run
-  sudo push-cli reset --deferrals-only (exhausted deferrals alone show the hard block).
+  The carry-over applies only when the new target is NEWER than the previous one.
+  A lower target (the admin dropped a 28.0 requirement and discovery now picks 27.3,
+  or a release was pulled) is a fresh target: the override stays with the previous
+  target, the new target gets its own automatic window (anchored to its first
+  detection) and deferrals follow the normal rules.
+
+Extend a late Mac:
+  Set a later deadline, for example
+    sudo push-cli config set update.deadline "2027-01-08T17:00:00-06:00"
+  When the carried deadline had passed (deferrals used up), the target is still not
+  installed and the new deadline is a valid date in the future, PUSH restores the
+  deferral budget once: the count restarts at 0 for the current target and the
+  carry is no longer overdue. config set does this immediately (if a check is
+  running, the next auto-check does it). A redeployed YAML with a new future
+  update.deadline for the current target is picked up by the next auto-check.
+  The log says "IT set a later deadline ... deferrals restored (0 of 5 used)" and
+  push-cli status shows "Deferrals restored: Yes ..." and
+  "Deadline: 2027-01-08T17:00:00-06:00 (extended by IT - 27.2.1 missed its deadline ...)".
+  Nothing is restored for an unchanged redeploy, a date that already passed, a
+  deadline bound to another target (update.deadlineTarget), or a Mac that was not
+  overdue on a carried deadline (normal deferral rules apply).
+  push-cli reset --deferrals-only is no longer needed for this.
 
 Use an ISO 8601 timestamp with its time zone. push-cli config set refuses anything
 else and writes nothing, for example:
