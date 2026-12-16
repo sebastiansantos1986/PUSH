@@ -180,6 +180,10 @@ struct UIConfig {
             cfg.update.macOSName            = str(u, "macOSName", "macOS")
             cfg.update.releaseType          = str(u, "releaseType", "minor")
             cfg.update.deadline             = str(u, "deadline")
+            // An explicit deadline belongs to update.deadlineTarget when the engine recorded
+            // one; a newer discovered target then uses its own automatic deadline.
+            let deadlineTarget = str(u, "deadlineTarget")
+            if !deadlineTarget.isEmpty && !UIConfig.sameReleaseText(deadlineTarget, cfg.update.targetVersion) { cfg.update.deadline = "" }
             if cfg.update.deadline.isEmpty && str(u, "automaticDeadlineTarget") == cfg.update.targetVersion {
                 cfg.update.deadline = str(u, "automaticDeadline")
             }
@@ -365,5 +369,22 @@ extension UIConfig {
         cfg.ui.minorMessage             = "A required macOS security update is available.\n\nThis update includes:\n- Critical security patches\n- Performance improvements\n- Bug fixes for Safari and Mail"
         cfg.preflight.powerCheckTimeoutMinutes = 5
         return cfg
+    }
+}
+
+extension UIConfig {
+    /// "27.2" and "27.2.0" name the same release; other text compares exactly.
+    static func sameReleaseText(_ lhs: String, _ rhs: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            var numbers: [Int] = []
+            for piece in text.split(separator: ".", omittingEmptySubsequences: false) {
+                guard let value = Int(piece), value >= 0 else { return nil }
+                numbers.append(value)
+            }
+            while numbers.count > 1 && numbers.last == 0 { numbers.removeLast() }
+            return numbers.isEmpty ? nil : numbers
+        }
+        guard let a = parts(lhs), let b = parts(rhs) else { return lhs == rhs }
+        return a == b
     }
 }

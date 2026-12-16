@@ -130,7 +130,7 @@ enum DiscoveryPolicy {
     }
     static func eligible(version: String, beta: Bool, current: String, config: CLIConfig) -> Bool {
         guard numericOSVersion(version) != nil, !versionGTE(current, version),
-              !(config.auto.skipBetas && beta), !config.auto.skipVersions.contains(version) else { return false }
+              !(config.auto.skipBetas && beta), !config.auto.skipVersions.contains(where: { $0 == version || sameOSVersion($0, version) }) else { return false }
         let currentMajor = Int(current.split(separator: ".").first ?? "0") ?? 0
         let targetMajor = Int(version.split(separator: ".").first ?? "0") ?? 0
         if config.auto.maximumMajorVersion>0 && targetMajor>config.auto.maximumMajorVersion {return false}
@@ -138,6 +138,124 @@ enum DiscoveryPolicy {
         // Explicit minimum-major enforcement is an exception to the minor-only ceiling.
         let ceiling = max(currentMajor, config.auto.enforceMinimumMajorVersion)
         return !config.auto.minorOnly || targetMajor <= ceiling
+    }
+
+    /// How discovery treats update.targetVersion on this Mac.
+    enum TargetMode: Equatable {
+        /// auto.trackLatest, minimum-major enforcement, or no saved target: pick the best eligible release.
+        case discover
+        /// The configured target is not installed yet: prompt for it (with its own deadline).
+        case fixedTarget(String)
+        /// The target is installed and auto.holdAtTarget is set: stay silent while compliant.
+        case holding(String)
+        /// The target is installed: keep the Mac current within macOS `major` (never a major upgrade).
+        case continuing(target: String, major: Int)
+    }
+
+    /// A fixed target is a minimum. Once it is installed PUSH keeps discovering newer
+    /// releases within the Mac's macOS major, unless auto.holdAtTarget is true.
+    /// Major upgrades stay opt-in through auto.trackLatest with auto.minorOnly false
+    /// (or auto.enforceMinimumMajorVersion); minorOnly false alone never allows one here.
+    static func targetMode(config: CLIConfig, current: String) -> TargetMode {
+        let currentMajor = numericOSVersion(current)?.first ?? 0
+        let target = config.update.targetVersion
+        if config.auto.trackLatest || target.isEmpty || config.auto.enforceMinimumMajorVersion > currentMajor { return .discover }
+        guard versionGTE(current, target) else { return .fixedTarget(target) }
+        if config.auto.holdAtTarget { return .holding(target) }
+        return .continuing(target: target, major: currentMajor)
+    }
+
+    /// Policy used to choose the next release after a fixed target was reached:
+    /// minor updates within `major`, under any lower generation ceiling, with the
+    /// admin's skipVersions, skipBetas and other rules unchanged.
+    static func continuationPolicy(_ config: CLIConfig, major: Int) -> CLIConfig {
+        var policy = config
+        policy.auto.minorOnly = true
+        let ceiling = config.auto.maximumMajorVersion
+        policy.auto.maximumMajorVersion = ceiling > 0 ? min(ceiling, major) : major
+        return policy
+    }
+
+    /// The eligibility policy for this mode (continuation narrows it to the major).
+    static func eligibilityPolicy(_ config: CLIConfig, current: String) -> CLIConfig {
+        if case .continuing(_, let major) = targetMode(config: config, current: current) { return continuationPolicy(config, major: major) }
+        return config
+    }
+
+    /// The update.deadlineTarget to save when discovery replaces the configured target
+    /// with `newTarget`. An explicit deadline belongs to one target. It follows a newer
+    /// target only while it is still in the future and its own target was not installed
+    /// yet (or no target was configured); an expired one never applies to a newer target.
+    static func deadlineBinding(config: CLIConfig, newTarget: String, current: String, now: Date = Date()) -> String {
+        let bound = config.update.deadlineTarget
+        guard !config.update.deadline.isEmpty else { return bound }
+        let previous = config.update.targetVersion
+        guard config.deadlineOverrideApplies, !sameOSVersion(previous, newTarget) else { return bound }
+        let expired = ISO8601DateFormatter().date(from: config.update.deadline).map { $0 <= now } ?? true
+        let met = !previous.isEmpty && versionGTE(current, previous)
+        if !expired && !met { return newTarget }
+        return previous.isEmpty ? current : previous
+    }
+
+    /// The configuration discovery saves for `target`: the same fields the YAML writer
+    /// updates, with the explicit deadline bound to the target it belongs to.
+    static func adopt(config: CLIConfig, target: String, name: String, isMajor: Bool, current: String,
+                      firstSeen: Date, now: Date = Date()) -> (config: CLIConfig, changed: Bool) {
+        var cfg = config
+        let changed = !sameOSVersion(config.update.targetVersion, target)
+        var automatic = config
+        automatic.update.deadline = ""
+        let generated = deadline(config: automatic, target: target, isMajor: isMajor, firstSeen: firstSeen)
+        if changed { cfg.update.deadlineTarget = deadlineBinding(config: config, newTarget: target, current: current, now: now) }
+        cfg.update.targetVersion = target
+        cfg.update.macOSName = name
+        cfg.update.releaseType = isMajor ? "major" : "minor"
+        cfg.update.automaticDeadline = generated
+        cfg.update.automaticDeadlineTarget = target
+        if changed { cfg.update.maxDeferrals = isMajor ? config.auto.majorMaxDeferrals : config.auto.minorMaxDeferrals }
+        return (cfg, changed)
+    }
+
+    /// Deferrals belong to one target: a different target (discovered or set by the
+    /// admin) starts with a fresh count. The same target rediscovered after a config
+    /// redeploy keeps its count. State without a record resets only on a discovery change.
+    static func startsFreshDeferrals(counted: String?, target: String, changed: Bool) -> Bool {
+        guard let counted else { return changed }
+        return !sameOSVersion(counted, target)
+    }
+
+    /// One line for status, validate and logs.
+    static func describe(config: CLIConfig, current: String) -> String {
+        let currentMajor = numericOSVersion(current)?.first ?? 0
+        switch targetMode(config: config, current: current) {
+        case .discover:
+            if config.auto.enforceMinimumMajorVersion > currentMajor && !config.auto.trackLatest {
+                return "Upgrade to macOS \(config.auto.enforceMinimumMajorVersion) (enforceMinimumMajorVersion)"
+            }
+            if config.auto.trackLatest {
+                if config.auto.maximumMajorVersion > 0 { return "Latest within macOS \(config.auto.maximumMajorVersion) (trackLatest)" }
+                return config.auto.minorOnly ? "Latest in current major (trackLatest)" : "Latest compatible macOS, including major upgrades (trackLatest)"
+            }
+            return "No saved target; discovering within policy"
+        case .fixedTarget(let target):
+            let major = numericOSVersion(target)?.first ?? currentMajor
+            return config.auto.holdAtTarget
+                ? "Fixed target \(target) not installed yet; then holding at \(target) (holdAtTarget)"
+                : "Fixed target \(target) not installed yet; then keeping current within macOS \(major)"
+        case .holding(let target):
+            return "Holding at \(target) (holdAtTarget)"
+        case .continuing(let target, let major):
+            return "Fixed target \(target) reached \u{2192} keeping current within macOS \(major)"
+        }
+    }
+
+    /// Where the effective deadline comes from, for status and discovery output.
+    static func deadlineSource(config: CLIConfig) -> String {
+        if config.deadlineOverrideApplies { return "Explicit YAML override" }
+        if !config.update.deadline.isEmpty {
+            return "Automatic, anchored to first detection (the YAML override belongs to \(config.update.deadlineTarget) and no longer applies)"
+        }
+        return "Automatic, anchored to first detection"
     }
 }
 
@@ -282,7 +400,7 @@ enum SelfServiceOfferPolicy {
         var c=base
         c.update.targetVersion=version;c.update.macOSName=base.update.macOSName.isEmpty ? "macOS":base.update.macOSName;c.update.releaseType=current[0]<major ? "major":"minor"
         c.update.deadline="";c.update.automaticDeadline="";c.update.automaticDeadlineTarget="";c.update.autoInstallAfterDeadline=false;c.update.silentInstallAfterDeadline=false
-        c.auto.enabled=false;c.auto.trackLatest=false;c.auto.maximumMajorVersion=major;c.auto.enforceMinimumMajorVersion=major;c.auto.autoInstallNonSystemUpdates=false
+        c.auto.enabled=false;c.auto.trackLatest=false;c.auto.holdAtTarget=true;c.update.deadlineTarget="";c.auto.maximumMajorVersion=major;c.auto.enforceMinimumMajorVersion=major;c.auto.autoInstallNonSystemUpdates=false
         c.apps.enabled=false;c.entra.enabled=false;c.uptime.enabled=false;c.compliance.wallpaperEnabled=false
         c.auth.promptUserForInstall=true;c.debug.dryRun=false
         return c

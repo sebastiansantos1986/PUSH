@@ -37,6 +37,9 @@ struct StatusCommand {
         cliDivider()
         cliInfo("Used:",              "\(state.deferralCount) / \(maxDef)")
         cliInfo("Last seen target:",  state.lastSeenVersion.isEmpty ? "(none)" : state.lastSeenVersion)
+        if let counted = state.deferralTarget, !target.isEmpty, !sameOSVersion(counted, target) {
+            cliInfo("Deferrals counted for:", counted + " (a new target starts with a fresh count)")
+        }
         cliInfo("Awareness queued:", state.notificationPendingSince == nil ? "No":"Yes — waiting for an eligible desktop session")
         cliInfo("Last toast shown:", state.lastToastShownAt.map {ISO8601DateFormatter().string(from:$0)} ?? "Not recorded")
         cliInfo("Next toast:",        describeDate(state.nextToastDate))
@@ -56,14 +59,14 @@ struct StatusCommand {
         if let c = config {
             cliSection("Config")
             cliDivider()
-            cliInfo("Discovery policy:", c.auto.trackLatest ? (c.auto.minorOnly ? "Latest in current major" : "Latest compatible macOS") : "Configured target / legacy detection")
-            cliInfo("Deadline source:", c.update.deadline.isEmpty ? "Automatic from first detection" : "YAML override")
+            cliInfo("Discovery policy:", DiscoveryPolicy.describe(config: c, current: current))
+            cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: c))
             cliInfo("Last discovery:", state.lastDiscoveryDate.map(describeDate) ?? "Not yet checked")
             if let error = state.lastDiscoveryError, !error.isEmpty { cliInfo("Discovery issue:", error) }
             if let recovery = state.lastRecoveryMessage { cliInfo("State recovery:", recovery) }
             cliInfo("Release type:",    c.update.releaseType)
             cliInfo("Deadline:",        c.effectiveDeadline.isEmpty ? "(none)" : c.effectiveDeadline)
-            cliInfo("Past deadline:",   c.isPastDeadline ? "\u{001B}[31mYES\u{001B}[0m" : "No")
+            cliInfo("Past deadline:",   c.isPastDeadline ? (compliant ? "Yes, but this Mac already runs the target (nothing to enforce)" : "\u{001B}[31mYES\u{001B}[0m") : "No")
             cliInfo("Toast interval:",  "\(formatInterval(Int(c.toastIntervalSeconds))) (every \(c.update.toastIntervalSeconds)s)")
             cliInfo("Nudge interval:",  "\(formatInterval(Int(c.nudgeIntervalSeconds))) (every \(Int(c.nudgeIntervalSeconds))s)")
             cliInfo("Hard block mode:", c.ui.hardBlockFullscreen ? "Fullscreen lockout" : "Standard popup")

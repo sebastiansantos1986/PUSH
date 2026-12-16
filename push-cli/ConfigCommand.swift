@@ -104,6 +104,9 @@ struct ConfigCommand {
         case "apps.downloadTimeoutMinutes": return "\(config.apps.downloadTimeoutMinutes)"
         case "apps.latestCheckHours": return "\(config.apps.latestCheckHours)"
         case "auto.trackLatest": return "\(config.auto.trackLatest)"
+        case "auto.holdAtTarget": return "\(config.auto.holdAtTarget)"
+        case "auto.skipVersions": return config.auto.skipVersions.joined(separator: ", ")
+        case "update.deadlineTarget": return config.update.deadlineTarget
         case "auto.useMist": return "\(config.auto.useMist)"
         case "update.automaticDeadline": return config.update.automaticDeadline
         case "update.automaticDeadlineTarget": return config.update.automaticDeadlineTarget
@@ -261,7 +264,12 @@ struct ConfigCommand {
             }
         }
         guard headers <= 1 else { throw CLIError.invalidValue("Merge duplicate \(parts[0]) sections before editing") }
-        let result = updatingYAMLScalar(source,section:[parts[0]],field:parts[1],encoded:encoded)
+        var result = updatingYAMLScalar(source,section:[parts[0]],field:parts[1],encoded:encoded)
+        // A new explicit deadline belongs to the configured target, not to the target
+        // an earlier override was recorded for.
+        if key == "update.deadline", !CLIConfig.parse(yaml:result).update.deadlineTarget.isEmpty {
+            result = updatingYAMLScalar(result,section:["update"],field:"deadlineTarget",encoded:"\"\"")
+        }
         let forbidden = CLIConfig.forbiddenCredentialKeys(in:result)
         guard forbidden.isEmpty else { throw CLIError.invalidValue("Remove credential keys first: " + forbidden.joined(separator:", ")) }
         let parsed = CLIConfig.parse(yaml:result)
@@ -313,6 +321,16 @@ struct ConfigCommand {
         if !(1...365).contains(config.auto.minorDeadlineDays) || !(1...365).contains(config.auto.majorDeadlineDays) {
             issues.append("Automatic deadline days must be between 1 and 365")
         }
+        if !config.update.deadlineTarget.isEmpty && !isValidVersion(config.update.deadlineTarget) {
+            issues.append("update.deadlineTarget '\(config.update.deadlineTarget)' is not a valid version")
+        }
+        let invalidSkips = config.auto.skipVersions.filter { !isValidVersion($0) }
+        if !invalidSkips.isEmpty {
+            issues.append("auto.skipVersions contains invalid versions: " + invalidSkips.joined(separator: ", "))
+        }
+        if config.auto.holdAtTarget && config.auto.trackLatest {
+            cliWarning("auto.holdAtTarget has no effect while auto.trackLatest is true.")
+        }
         if !config.update.targetVersion.isEmpty && !isValidVersion(config.update.targetVersion) {
             issues.append("update.targetVersion '\(config.update.targetVersion)' is not a valid version")
         }
@@ -334,6 +352,8 @@ struct ConfigCommand {
             cliSuccess("Config is valid")
             cliInfo("Target:", config.update.targetVersion.isEmpty ? "(not set)" : config.update.targetVersion)
             cliInfo("Deadline:", config.update.deadline.isEmpty ? "(auto)" : config.update.deadline)
+            cliInfo("Discovery policy:", DiscoveryPolicy.describe(config: config, current: currentMacOSVersion()))
+            cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: config))
         } else {
             cliWarning("Config has \(issues.count) issue\(issues.count == 1 ? "" : "s"):")
             for issue in issues { cliPrint("  • \(issue)") }

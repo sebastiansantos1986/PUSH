@@ -304,6 +304,67 @@ policy.update.deadline = ""; policy.update.targetVersion = "28.0"
 check(policy.effectiveDeadline.isEmpty, "old target's generated deadline cannot apply to a new target")
 policy.update.targetVersion = "27.1"
 check(policy.effectiveDeadline == calculated, "clearing override restores automatic deadline")
+
+// A fixed target is a minimum: once installed, PUSH keeps the Mac current within its major.
+let minimumYAML = "update:\n  targetVersion: \"27.2.1\"\n  deadline: \"2026-11-23T17:00:00-06:00\"\nauto:\n  enabled: true\n  trackLatest: false\n  minorDeadlineDays: 5\n"
+var minimum = CLIConfig.parse(yaml: minimumYAML)
+check(!minimum.auto.holdAtTarget && CLIConfig.parse(yaml: minimumYAML + "  holdAtTarget: true\n").auto.holdAtTarget, "auto.holdAtTarget parses and defaults to false")
+check(CLIConfig.parse(yaml: "update:\n  deadlineTarget: \"27.2.1\"\n").update.deadlineTarget == "27.2.1", "update.deadlineTarget parses")
+check(CLIConfig.parse(yaml: "auto:\n  skipVersions: [\"27.3\", '27.4.1']\n").auto.skipVersions == ["27.3", "27.4.1"]
+      && CLIConfig.parse(yaml: "auto:\n  skipVersions: \"27.3, 27.4\"\n").auto.skipVersions == ["27.3", "27.4"], "auto.skipVersions parses list and comma forms")
+check(DiscoveryPolicy.targetMode(config: minimum, current: "27.1") == .fixedTarget("27.2.1"), "target not reached: prompt for the fixed target")
+check(minimum.effectiveDeadline == "2026-11-23T17:00:00-06:00" && minimum.deadlineOverrideApplies, "target not reached: its fixed deadline applies")
+check(DiscoveryPolicy.targetMode(config: minimum, current: "27.2.1") == .continuing(target: "27.2.1", major: 27), "target reached: discovery continues within the major")
+let continuation = DiscoveryPolicy.continuationPolicy(minimum, major: 27)
+func continuationPick(_ candidates: [(String, Bool)], _ policy: CLIConfig, _ running: String) -> String? {
+    candidates.filter { DiscoveryPolicy.eligible(version: $0.0, beta: $0.1, current: running, config: policy) }.map { $0.0 }
+        .sorted { !versionGTE($0, $1) }.last
+}
+check(continuationPick([("27.3", false), ("28.0", false), ("27.4", true)], continuation, "27.2.1") == "27.3", "continuation picks 27.3, not macOS 28 or a beta")
+check(!minimum.auto.minorOnly && continuationPick([("28.1", false)], continuation, "27.2.1") == nil, "minorOnly false alone does not allow a major upgrade after a fixed target")
+var skipping = minimum; skipping.auto.skipVersions = ["27.3"]
+check(continuationPick([("27.3", false), ("27.3.1", false)], DiscoveryPolicy.continuationPolicy(skipping, major: 27), "27.2.1") == "27.3.1", "continuation honours skipVersions")
+var ceilingBelow = minimum; ceilingBelow.auto.maximumMajorVersion = 26
+check(continuationPick([("27.3", false)], DiscoveryPolicy.continuationPolicy(ceilingBelow, major: 27), "27.2.1") == nil, "continuation honours a lower generation ceiling")
+let staleNow = ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z")!
+let found = ISO8601DateFormatter().date(from: "2026-12-14T12:00:00Z")!
+let adopted = DiscoveryPolicy.adopt(config: minimum, target: "27.3", name: "macOS", isMajor: false, current: "27.2.1", firstSeen: found, now: staleNow)
+check(adopted.changed && adopted.config.update.deadlineTarget == "27.2.1" && adopted.config.update.deadline == minimum.update.deadline, "the expired override stays in YAML, bound to 27.2.1")
+check(!adopted.config.deadlineOverrideApplies && adopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "27.3 gets its own automatic deadline, never the stale override")
+check(adopted.config.effectiveDeadline != minimum.update.deadline && ISO8601DateFormatter().date(from: adopted.config.effectiveDeadline).map { $0 > staleNow } == true, "a stale override cannot make a newly discovered target overdue")
+check(DiscoveryPolicy.startsFreshDeferrals(counted: "27.0", target: "27.3", changed: true) && DiscoveryPolicy.startsFreshDeferrals(counted: nil, target: "27.3", changed: true), "a new target starts with fresh deferrals")
+check(DiscoveryPolicy.startsFreshDeferrals(counted: "27.0", target: "27.2.1", changed: false), "an admin-changed target also starts fresh")
+check(!DiscoveryPolicy.startsFreshDeferrals(counted: "27.3", target: "27.3.0", changed: true) && !DiscoveryPolicy.startsFreshDeferrals(counted: nil, target: "27.3", changed: false), "the same target keeps its deferral count")
+let rewritten = CLIConfig.parse(yaml: adopted.config.updatingDetectionYAML(minimumYAML))
+check(rewritten.update.targetVersion == "27.3" && rewritten.update.deadlineTarget == "27.2.1" && rewritten.effectiveDeadline == "2026-12-19T12:00:00Z", "the deadline binding round-trips through the discovery writer")
+check(!CLIConfig().updatingDetectionYAML("update:\n  targetVersion: \"27.1\"\n").contains("deadlineTarget"), "configs without a binding are not given an empty deadlineTarget")
+check(DiscoveryPolicy.targetMode(config: rewritten, current: "27.2.1") == .fixedTarget("27.3"), "the discovered release is then pursued until installed")
+let nextRelease = DiscoveryPolicy.adopt(config: rewritten, target: "27.4", name: "macOS", isMajor: false, current: "27.3", firstSeen: staleNow, now: staleNow)
+check(nextRelease.config.update.deadlineTarget == "27.2.1" && !nextRelease.config.deadlineOverrideApplies, "the binding stays with the original target for later releases")
+var holding = minimum; holding.auto.holdAtTarget = true
+check(DiscoveryPolicy.targetMode(config: holding, current: "27.2.1") == .holding("27.2.1") && DiscoveryPolicy.targetMode(config: holding, current: "27.1") == .fixedTarget("27.2.1"), "holdAtTarget: compliant and silent once the target is installed")
+var tracking = minimum; tracking.auto.trackLatest = true
+check(DiscoveryPolicy.targetMode(config: tracking, current: "27.2.1") == .discover, "trackLatest keeps its own discovery rules")
+let trackedAdoption = DiscoveryPolicy.adopt(config: tracking, target: "27.3", name: "macOS", isMajor: false, current: "27.2.1", firstSeen: found, now: staleNow)
+check(!trackedAdoption.config.deadlineOverrideApplies, "turning on trackLatest cannot make 27.3 instantly overdue")
+var futureOverride = minimum; futureOverride.update.deadline = "2027-01-15T17:00:00Z"
+check(DiscoveryPolicy.deadlineBinding(config: futureOverride, newTarget: "27.3", current: "27.1", now: staleNow) == "27.3", "a future override follows a newer release while its own target is still missing")
+check(DiscoveryPolicy.deadlineBinding(config: futureOverride, newTarget: "27.3", current: "27.2.1", now: staleNow) == "27.2.1", "a met target's override does not follow a newer release")
+var untargeted = CLIConfig(); untargeted.update.deadline = "2026-11-23T17:00:00-06:00"
+check(DiscoveryPolicy.deadlineBinding(config: untargeted, newTarget: "27.3", current: "27.2.1", now: staleNow) == "27.2.1", "an expired override without a target never applies to a newly discovered release")
+untargeted.update.deadline = "2027-01-15T17:00:00Z"
+check(DiscoveryPolicy.deadlineBinding(config: untargeted, newTarget: "27.3", current: "27.2.1", now: staleNow) == "27.3", "a future override without a target applies to the first discovered release")
+var minimumMajor = minimum; minimumMajor.auto.enforceMinimumMajorVersion = 28
+check(DiscoveryPolicy.targetMode(config: minimumMajor, current: "27.2.1") == .discover, "minimum-major enforcement keeps its existing exception")
+check(DiscoveryPolicy.describe(config: minimum, current: "27.2.1") == "Fixed target 27.2.1 reached \u{2192} keeping current within macOS 27", "status names the continued policy")
+check(DiscoveryPolicy.describe(config: holding, current: "27.2.1") == "Holding at 27.2.1 (holdAtTarget)", "status names the hold policy")
+check(DiscoveryPolicy.describe(config: minimum, current: "27.1").hasPrefix("Fixed target 27.2.1 not installed yet"), "status names a pending fixed target")
+check(DiscoveryPolicy.deadlineSource(config: adopted.config).contains("belongs to 27.2.1"), "status explains why the override no longer applies")
+let reboundYAML = try ConfigCommand.upsertingConfig("update:\n  targetVersion: \"27.3\"\n  deadline: \"2026-11-23T17:00:00-06:00\"\n  deadlineTarget: \"27.2.1\"\n", key: "update.deadline", value: "2027-01-08T17:00:00-06:00")
+let rebound = CLIConfig.parse(yaml: reboundYAML)
+check(rebound.update.deadlineTarget.isEmpty && rebound.deadlineOverrideApplies && rebound.effectiveDeadline == "2027-01-08T17:00:00-06:00", "config set update.deadline binds a new override to the configured target")
+let holdYAML = try ConfigCommand.upsertingConfig("auto:\n  enabled: true\n", key: "auto.holdAtTarget", value: "true")
+check(CLIConfig.parse(yaml: holdYAML).auto.holdAtTarget, "config set accepts auto.holdAtTarget")
 var legacyPending = CLIDeferralState(); legacyPending.installStarted = true; legacyPending.installCompleted = true
 check(legacyPending.recoverInstallation(running:"27.0",boot:100,target:"27",active:false) != nil && !legacyPending.installStarted && legacyPending.installCompleted, "legacy contradictory completion flags recover")
 var legacyBusy = CLIDeferralState(); legacyBusy.installStarted = true

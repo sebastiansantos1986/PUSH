@@ -54,7 +54,7 @@ struct AutoCheckCommand {
         guard runOSChecks || config.uptime.enabled else { cliPrint("Auto-detection is disabled."); return }
         let audit = RuntimeHealthScope(module:"macos",scheduled:args.contains("--scheduled"))
         defer { audit.finish() }
-        guard !runOSChecks || config.update.deadline.isEmpty || ISO8601DateFormatter().date(from: config.effectiveDeadline) != nil else {
+        guard !runOSChecks || config.update.deadline.isEmpty || ISO8601DateFormatter().date(from: config.update.deadline) != nil else {
             cliError("update.deadline must include an ISO 8601 date, time, and time zone."); return
         }
         try? FileManager.default.createDirectory(atPath: managedBase, withIntermediateDirectories: true)
@@ -125,21 +125,29 @@ struct AutoCheckCommand {
         let available = detectAvailableUpdates(config: config)
         let best: DetectedUpdate?
         let currentMajor = Int(current.split(separator: ".").first ?? "0") ?? 0
-        let minimumMajorRequired = config.auto.enforceMinimumMajorVersion > currentMajor
-        if !config.auto.trackLatest && !config.update.targetVersion.isEmpty && !minimumMajorRequired {
-            // Keep legacy deployments on their explicitly configured target until tracking is enabled.
-            if versionGTE(current, config.update.targetVersion) {
-                cliSuccess("Already compliant with configured target \(config.update.targetVersion). Enable auto.trackLatest to follow new releases.")
-                if !checkOnly && !notifyOnly && !installNow {
-                    if config.auto.autoInstallNonSystemUpdates && (isForced || isWithinAlertWindow(config: config)) { installNonSystemUpdatesQuietly() }
-                    performUptimeCheck(config: config)
-                }
-                return
+        let mode = DiscoveryPolicy.targetMode(config: config, current: current)
+        cliInfo("Discovery policy:", DiscoveryPolicy.describe(config: config, current: current))
+        switch mode {
+        case .holding(let target):
+            // auto.holdAtTarget: the configured target is also the ceiling.
+            cliSuccess("Already compliant with configured target \(target). Holding at \(target) (auto.holdAtTarget).")
+            if !checkOnly && !notifyOnly && !installNow {
+                if config.auto.autoInstallNonSystemUpdates && (isForced || isWithinAlertWindow(config: config)) { installNonSystemUpdatesQuietly() }
+                performUptimeCheck(config: config)
             }
-            best = available.first { sameOSVersion($0.version, config.update.targetVersion) }
-                ?? DetectedUpdate(version: config.update.targetVersion, name: config.update.macOSName,
-                    isMajor: (Int(config.update.targetVersion.split(separator:".").first ?? "0") ?? 0)>currentMajor, isBeta: false)
-        } else { best = pickBestUpdate(from: available, config: config, current: current) }
+            return
+        case .fixedTarget(let target):
+            best = available.first { sameOSVersion($0.version, target) }
+                ?? DetectedUpdate(version: target, name: config.update.macOSName,
+                    isMajor: (Int(target.split(separator:".").first ?? "0") ?? 0)>currentMajor, isBeta: false)
+        case .continuing(let target, let major):
+            // The fixed target is a minimum: keep this Mac current within its macOS major.
+            cliLog("[AutoCheck] Fixed target \(target) is installed (running \(current)); continuing discovery within macOS \(major)")
+            best = pickBestUpdate(from: available, config: DiscoveryPolicy.continuationPolicy(config, major: major), current: current)
+            if best == nil { cliLog("[AutoCheck] Fixed target \(target) met; no newer eligible macOS \(major) release was found") }
+        case .discover:
+            best = pickBestUpdate(from: available, config: config, current: current)
+        }
         guard let best else {
             if let issue = loadState().lastDiscoveryError, !issue.isEmpty { cliWarning("Discovery incomplete: \(issue)") }
             else { cliSuccess("No newer eligible macOS update was found for this Mac and policy.") }
@@ -161,27 +169,37 @@ struct AutoCheckCommand {
         guard cfg.update.deadline.isEmpty || ISO8601DateFormatter().date(from: cfg.update.deadline) != nil else {
             cliError("The YAML deadline override is invalid; no changes were made."); return
         }
-        guard DiscoveryPolicy.eligible(version: best.version, beta: best.isBeta, current: current, config: cfg) else {
+        guard DiscoveryPolicy.eligible(version: best.version, beta: best.isBeta, current: current, config: DiscoveryPolicy.eligibilityPolicy(cfg, current: current)) else {
             cliPrint("The selected target is excluded by the current update policy."); return
         }
-        let changed = !sameOSVersion(cfg.update.targetVersion, best.version)
-        var automatic = cfg
-        automatic.update.deadline = ""
-        let generated = DiscoveryPolicy.deadline(config: automatic, target: best.version,
-            isMajor: best.isMajor, firstSeen: DetectionLog.firstSeen(version: best.version) ?? Date())
-        cfg.update.targetVersion = best.version
-        cfg.update.macOSName = best.name
-        cfg.update.releaseType = best.isMajor ? "major" : "minor"
-        cfg.update.automaticDeadline = generated
-        cfg.update.automaticDeadlineTarget = best.version
-        if changed { cfg.update.maxDeferrals = best.isMajor ? cfg.auto.majorMaxDeferrals : cfg.auto.minorMaxDeferrals }
+        let previous = cfg
+        let adoption = DiscoveryPolicy.adopt(config: cfg, target: best.version, name: best.name, isMajor: best.isMajor,
+            current: current, firstSeen: DetectionLog.firstSeen(version: best.version) ?? Date())
+        let changed = adoption.changed
+        cfg = adoption.config
+        if changed && cfg.update.deadlineTarget != previous.update.deadlineTarget {
+            let binding = cfg.update.deadlineTarget
+            cliLog("[AutoCheck] Deadline override \(cfg.update.deadline) belongs to macOS \(binding)" + (sameOSVersion(binding, best.version) ? "; it still applies to \(best.version)" : "; \(best.version) uses its own automatic deadline \(cfg.update.automaticDeadline)"))
+        }
         guard (try? String(contentsOfFile: cfgPath, encoding: .utf8)) == original else {
             cliError("Configuration changed during discovery; retry to use the new policy."); return
         }
         do { try cfg.updatingDetectionYAML(original).write(toFile: cfgPath, atomically: true, encoding: .utf8) }
         catch { cliError("Could not save detected update; no action started."); return }
-        if changed {
-            var state = loadState()
+        var known = loadState()
+        // Deferrals belong to one target: a different target (discovered here or set by
+        // the admin) starts with a fresh count. The same target rediscovered after a
+        // configuration redeploy keeps its count. Older state without a record resets
+        // only when discovery changed the target.
+        let freshTarget = DiscoveryPolicy.startsFreshDeferrals(counted: known.deferralTarget, target: best.version, changed: changed)
+        if !freshTarget && known.deferralTarget == nil {
+            known.deferralTarget = best.version
+            try? saveState(known)
+        }
+        if freshTarget {
+            cliLog("[AutoCheck] New target \(best.version) (deferrals were counted for \(known.deferralTarget ?? "an earlier target")); deferrals start fresh")
+            var state = known
+            state.deferralTarget = best.version
             state.deferralCount = 0
             state.nextNudgeDate = .distantPast
             state.nextToastDate = .distantPast
@@ -193,13 +211,13 @@ struct AutoCheckCommand {
             state.lastSeenVersion = best.version
             state.installCompleted = false
             do { try saveState(state) } catch { cliError("Could not save discovery state; no action started."); return }
-            if !checkOnly && cfg.auto.notifyAdminOnDetection && !cfg.auto.adminWebhookURL.isEmpty {
+            if changed && !checkOnly && cfg.auto.notifyAdminOnDetection && !cfg.auto.adminWebhookURL.isEmpty {
                 sendWebhook(config: cfg, update: best, deadline: cfg.effectiveDeadline)
             }
         }
         cliInfo("Target:", best.version)
         cliInfo("Deadline:", cfg.effectiveDeadline)
-        cliInfo("Deadline source:", cfg.update.deadline.isEmpty ? "Automatic, anchored to first detection" : "Explicit YAML override")
+        cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: cfg))
         if !checkOnly {WallpaperEnforcement(config:cfg).run(running:current)}
         if checkOnly { cliPrint("Check complete. No popup, download, or installation was started."); return }
         if !checkOnly,!installNow,let request=UserRequests.take(config:cfg) {
@@ -850,6 +868,10 @@ extension CLIConfig {
             ("automaticDeadline", update.automaticDeadline), ("automaticDeadlineTarget", update.automaticDeadlineTarget),
             ("maxDeferrals", String(update.maxDeferrals))
         ] { yaml = updatingYAMLString(yaml, section: ["update"], field: key, value: value) }
+        // Only written when it records something, so ordinary configs stay unchanged.
+        if !update.deadlineTarget.isEmpty || CLIConfig.parse(yaml: source).update.deadlineTarget != update.deadlineTarget {
+            yaml = updatingYAMLString(yaml, section: ["update"], field: "deadlineTarget", value: update.deadlineTarget)
+        }
 
         return yaml
     }

@@ -90,6 +90,10 @@ struct CLIUpdateConfig: Codable {
     var macOSName:                   String = "macOS"
     var releaseType:                 String = "minor"
     var deadline:                    String = ""  // Explicit admin override, never replaced by discovery
+    /// The macOS version the explicit deadline belongs to. Empty: the configured
+    /// targetVersion. Discovery records it when it moves to a newer target, so an
+    /// override (especially an expired one) never carries over to a newer release.
+    var deadlineTarget:              String = ""
     var automaticDeadline:           String = ""
     var automaticDeadlineTarget:     String = ""
     var maxDeferrals:                Int    = 5
@@ -157,6 +161,9 @@ struct CLIPreflightConfig: Codable {
 
 struct CLIAutoConfig: Codable {
     var trackLatest: Bool = false // Opt-in: keep discovering after the saved target is met
+    /// A fixed targetVersion is a minimum: once installed, PUSH keeps the Mac current
+    /// within its macOS major. true restores the earlier behaviour (stay on the target).
+    var holdAtTarget: Bool = false
     var useMist: Bool = true
     var enabled:              Bool   = true
     var minorOnly:            Bool   = false
@@ -294,6 +301,7 @@ struct CLIDeferralState: Codable {
     var nextNudgeDate:      Date   = .distantPast   // 24h nudge schedule
     var nextToastDate:      Date   = .distantPast   // 1h toast schedule
     var lastSeenVersion:    String = ""
+    var deferralTarget:     String? = nil  // target the deferral count belongs to
     var installStarted:     Bool   = false
     var installCompleted:   Bool   = false
     var installStartedAt: Date? = nil
@@ -536,6 +544,19 @@ extension CLIConfig {
             return def
         }
 
+        // skipVersions: "27.3, 27.3.1" or ["27.3", "27.3.1"] (one line).
+        func versionList(_ value: Any?) -> [String] {
+            var text = ""
+            if let v = value as? String { text = v } else if let n = value as? NSNumber { text = n.stringValue }
+            text = text.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("["), text.hasSuffix("]") { text = String(text.dropFirst().dropLast()) }
+            return text.split(separator: ",").map { item -> String in
+                var v = item.trimmingCharacters(in: .whitespaces)
+                if v.count >= 2, (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) { v = String(v.dropFirst().dropLast()) }
+                return v
+            }.filter { !$0.isEmpty }
+        }
+
         let root = parseYAMLDict(source)
         if let wall=root["compliance"] as? [String:Any] {
             c.compliance.wallpaperEnabled=boo(wall,"wallpaperEnabled",false)
@@ -586,6 +607,7 @@ extension CLIConfig {
             c.update.deadline                     = str(u, "deadline")
             c.update.automaticDeadline            = str(u, "automaticDeadline")
             c.update.automaticDeadlineTarget      = str(u, "automaticDeadlineTarget")
+            c.update.deadlineTarget               = str(u, "deadlineTarget")
             c.update.maxDeferrals                 = int(u, "maxDeferrals", 5)
             c.update.nudgeIntervalSeconds         = int(u, "nudgeIntervalSeconds", 3600)
             c.update.toastIntervalSeconds         = int(u, "toastIntervalSeconds", 3600)
@@ -650,6 +672,8 @@ extension CLIConfig {
 
         if let a = root["auto"] as? [String: Any] {
             c.auto.trackLatest          = boo(a, "trackLatest", false)
+            c.auto.holdAtTarget         = boo(a, "holdAtTarget", false)
+            c.auto.skipVersions         = versionList(a["skipVersions"])
             c.auto.useMist              = boo(a, "useMist", true)
             c.auto.enabled              = boo(a, "enabled",   true)
             c.auto.minorOnly            = boo(a, "minorOnly", false)
@@ -815,9 +839,33 @@ extension CLIConfig {
 
     var isMajor: Bool { update.releaseType == "major" }
 
+    /// True when the explicit update.deadline governs the current target. An override
+    /// belongs to one target (update.deadlineTarget, or the configured target when
+    /// that is empty); a newer target discovered later gets its automatic window.
+    var deadlineOverrideApplies: Bool {
+        guard !update.deadline.isEmpty else { return false }
+        return update.deadlineTarget.isEmpty || CLIConfig.sameTargetVersion(update.deadlineTarget, update.targetVersion)
+    }
+
     var effectiveDeadline: String {
-        if !update.deadline.isEmpty { return update.deadline }
+        if deadlineOverrideApplies { return update.deadline }
         return update.automaticDeadlineTarget == update.targetVersion ? update.automaticDeadline : ""
+    }
+
+    /// "27.2" and "27.2.0" name the same release; non-numeric text compares exactly.
+    static func sameTargetVersion(_ lhs: String, _ rhs: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            let pieces = text.trimmingCharacters(in: .whitespaces).split(separator: ".", omittingEmptySubsequences: false)
+            var numbers: [Int] = []
+            for piece in pieces {
+                guard let value = Int(piece), value >= 0 else { return nil }
+                numbers.append(value)
+            }
+            while numbers.count > 1 && numbers.last == 0 { numbers.removeLast() }
+            return numbers.isEmpty ? nil : numbers
+        }
+        guard let a = parts(lhs), let b = parts(rhs) else { return lhs == rhs }
+        return a == b
     }
 
     var isPastDeadline: Bool {
