@@ -24,6 +24,13 @@ struct WorkflowRecipe:Codable,Equatable {
     var target:WorkflowTarget = .major
     var major=26
     var fixedVersion=""
+    /// nil in recipes saved before this choice existed: same as false.
+    var holdAtTarget:Bool?=nil
+    /// Once the fixed version is installed: false keeps Macs current within its generation.
+    var staysOnFixedTarget:Bool {
+        get {holdAtTarget ?? false}
+        set {holdAtTarget=newValue}
+    }
     var hasDeadline=true
     var graceDays=7
     var deadline:Date
@@ -80,13 +87,13 @@ struct WorkflowRecipe:Codable,Equatable {
         doc.edits["apps.graceDays"]=String(graceDays)
         doc.edits["update.deadline"]=isOSWorkflow && hasDeadline ? ISO8601DateFormatter().string(from:deadline):""
         doc.edits["update.targetVersion"]="";doc.edits["auto.enforceMinimumMajorVersion"]="0";doc.edits["auto.maximumMajorVersion"]="0"
-        set("auto.trackLatest",isOSWorkflow);set("auto.minorOnly",true);set("auto.skipBetas",true)
+        set("auto.trackLatest",isOSWorkflow);set("auto.minorOnly",true);set("auto.skipBetas",true);set("auto.holdAtTarget",false)
         if isOSWorkflow {
             switch target {
             case .major:doc.edits["auto.enforceMinimumMajorVersion"]=String(major);doc.edits["auto.maximumMajorVersion"]=String(major);doc.edits["update.macOSName"]=major==26 ? "macOS Tahoe":"macOS \(major)"
             case .current:doc.edits["update.macOSName"]="macOS"
             case .latest:set("auto.minorOnly",false);doc.edits["update.macOSName"]="macOS"
-            case .fixed:doc.edits["update.targetVersion"]=fixedVersion;set("auto.trackLatest",false);set("auto.minorOnly",false);doc.edits["update.macOSName"]="macOS \(fixedVersion)"
+            case .fixed:doc.edits["update.targetVersion"]=fixedVersion;set("auto.trackLatest",false);set("auto.minorOnly",false);set("auto.holdAtTarget",staysOnFixedTarget);doc.edits["update.macOSName"]="macOS \(fixedVersion)"
             }
         }
         if tasks.contains(.apps) {doc.edits["apps.deadline"]=hasDeadline ? ISO8601DateFormatter().string(from:deadline):"";doc.edits["apps.approved"]=approvedApps.contains(AdminAppCatalog.allKeyword) ? AdminAppCatalog.allKeyword:Set(approvedApps.map(AppUpdatePolicy.canonicalAppID)).sorted().joined(separator:",");set("apps.autoUpdateClosed",updateClosedApps)}
@@ -96,9 +103,19 @@ struct WorkflowRecipe:Codable,Equatable {
         doc.workflowRecipe=self
         return doc
     }
+    var targetSummary:String {
+        switch target {
+        case .major:return "Stay on macOS \(major).x; no automatic move to a newer generation."
+        case .current:return "Update each Mac within its current macOS generation."
+        case .latest:return "Require the latest compatible macOS; major upgrades are allowed."
+        case .fixed:
+            if staysOnFixedTarget {return "Require macOS \(fixedVersion), then stay on it."}
+            return "Require macOS \(fixedVersion) at minimum, then keep Macs current within \(FixedTargetFollowUp.generationText(fixedVersion))."
+        }
+    }
     var summary:[String] {
         var lines=WorkflowTask.allCases.filter{tasks.contains($0)}.map{$0.title}
-        if isOSWorkflow {lines.append(target == .major ? "Stay on macOS \(major).x; no automatic move to a newer generation.":target == .current ? "Update each Mac within its current macOS generation.":target == .latest ? "Require the latest compatible macOS; major upgrades are allowed.":"Require macOS \(fixedVersion).")
+        if isOSWorkflow {lines.append(targetSummary)
             lines.append(hasDeadline ? "Deadline: "+deadlineText:"Allow \(graceDays) days from discovery for each new update.")
             lines.append(hasDeadline && enforceAfterDeadline ? "After deadline: start the required installation workflow; authorization and preflight still apply.":"No automatic deadline installation.")
             lines.append(authorization == .userKeychain ? "Reuse valid user Keychain credentials; ask and save securely only when needed.":"Use existing managed authorization; do not ask users for a password.")}
@@ -122,7 +139,7 @@ extension WorkflowRecipe {
         recipe.tasks=[]
         for (key,task) in [("auto.enabled",WorkflowTask.macOS),("apps.enabled",.apps),("entra.enabled",.registration),("uptime.enabled",.restart),("compliance.wallpaperEnabled",.wallpaper)] {if document.setupFlag(key){recipe.tasks.insert(task)}}
         let target=document.setupValue("update.targetVersion"),cap=Int(document.setupValue("auto.maximumMajorVersion")) ?? 0
-        if !document.setupFlag("auto.trackLatest") && !target.isEmpty {recipe.target = .fixed;recipe.fixedVersion=target}
+        if !document.setupFlag("auto.trackLatest") && !target.isEmpty {recipe.target = .fixed;recipe.fixedVersion=target;recipe.staysOnFixedTarget=document.setupFlag("auto.holdAtTarget")}
         else if cap>0 {recipe.target = .major;recipe.major=cap}
         else {recipe.target=document.setupFlag("auto.minorOnly") ? .current:.latest}
         if let deadline=ISO8601DateFormatter().date(from:document.setupValue("update.deadline")){recipe.hasDeadline=true;recipe.deadline=deadline}else{recipe.hasDeadline=false}

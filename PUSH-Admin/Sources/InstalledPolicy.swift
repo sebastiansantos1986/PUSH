@@ -84,6 +84,7 @@ struct DashboardUpdateConfig: Codable {
     var deadline:                    String = ""  // Explicit admin override, never replaced by discovery
     var automaticDeadline:           String = ""
     var automaticDeadlineTarget:     String = ""
+    var deadlineTarget:              String = ""  // target the explicit deadline belongs to; empty = targetVersion
     var maxDeferrals:                Int    = 5
     var nudgeIntervalSeconds:        Int    = 3600
     var toastIntervalSeconds:        Int    = 3600   // how often toast appears (default 1 hour)
@@ -149,6 +150,7 @@ struct DashboardPreflightConfig: Codable {
 
 struct DashboardAutoConfig: Codable {
     var trackLatest: Bool = false // Opt-in: keep discovering after the saved target is met
+    var holdAtTarget: Bool = false // Stay on a reached fixed target instead of keeping current within its major
     var useMist: Bool = true
     var enabled:              Bool   = true
     var minorOnly:            Bool   = false
@@ -568,6 +570,7 @@ extension DashboardConfig {
             c.update.deadline                     = str(u, "deadline")
             c.update.automaticDeadline            = str(u, "automaticDeadline")
             c.update.automaticDeadlineTarget      = str(u, "automaticDeadlineTarget")
+            c.update.deadlineTarget               = str(u, "deadlineTarget")
             c.update.maxDeferrals                 = int(u, "maxDeferrals", 5)
             c.update.nudgeIntervalSeconds         = int(u, "nudgeIntervalSeconds", 3600)
             c.update.toastIntervalSeconds         = int(u, "toastIntervalSeconds", 3600)
@@ -632,6 +635,7 @@ extension DashboardConfig {
 
         if let a = root["auto"] as? [String: Any] {
             c.auto.trackLatest          = boo(a, "trackLatest", false)
+            c.auto.holdAtTarget         = boo(a, "holdAtTarget", false)
             c.auto.useMist              = boo(a, "useMist", true)
             c.auto.enabled              = boo(a, "enabled",   true)
             c.auto.minorOnly            = boo(a, "minorOnly", false)
@@ -797,7 +801,8 @@ extension DashboardConfig {
     var isMajor: Bool { update.releaseType == "major" }
 
     var effectiveDeadline: String {
-        if !update.deadline.isEmpty { return update.deadline }
+        // An explicit deadline belongs to one target (see push-cli CLIConfig.deadlineOverrideApplies).
+        if !update.deadline.isEmpty && (update.deadlineTarget.isEmpty || UIConfig.sameReleaseText(update.deadlineTarget, update.targetVersion)) { return update.deadline }
         return update.automaticDeadlineTarget == update.targetVersion ? update.automaticDeadline : ""
     }
 

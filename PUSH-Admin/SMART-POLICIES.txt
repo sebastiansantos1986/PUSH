@@ -20,7 +20,8 @@ OVERRIDE, hours, dry-run setting, and install choices. No live configuration cha
 until you select Apply in Deployment.
 
 Set minor/major grace days, working hours, and install-after-deadline choices.
-Review the deadline override: an old expired override remains authoritative.
+Review the deadline override: it governs the configured target (an expired one makes
+that target overdue), but never applies to a newer release discovered later.
 For live operation, turn off debug.dryRun in the draft. Apply the configuration,
 then choose Enable hourly checks in Deployment. The confirmation shows the actual
 INSTALLED mode, deadline override, and automatic/silent installation settings.
@@ -34,7 +35,11 @@ update.deadline is always the explicit administrator override. Example:
 update:
   deadline: "2026-12-01T18:00:00Z"
 
-The override remains in effect even when discovery finds another target.
+The override belongs to the configured target. Once that target is installed and
+discovery moves to a newer release, PUSH records update.deadlineTarget (the version the
+override belongs to) and the newer release uses its automatic deadline. An override
+that has already passed never applies to a newer release. Setting update.deadline
+again with push-cli config set binds it to the configured target.
 Use an ISO 8601 timestamp with its time zone. Invalid overrides block update actions.
 Clear it to use the automatic grace period:
 
@@ -61,8 +66,16 @@ auto:
   majorDeadlineDays: 14
 
 Set minorOnly: false to permit compatible major upgrades.
-Existing configs without trackLatest retain the configured-target behavior until you
-opt in. The installer does not enable tracking or change your enforcement choices.
+Without trackLatest a configured update.targetVersion is a minimum: until it is
+installed PUSH asks for it; afterwards PUSH keeps the Mac current within its macOS
+major (never a major upgrade, whatever minorOnly says), and each newer release gets its
+own automatic deadline and a fresh deferral count. To keep the earlier behavior
+(stay on the target, silent while compliant) add:
+
+auto:
+  holdAtTarget: true
+
+The installer does not enable tracking or change your enforcement choices.
 
 FORCE COMMANDS — RUN THESE YOURSELF WHEN NEEDED
 /Library/Management/PUSH/push-cli --version

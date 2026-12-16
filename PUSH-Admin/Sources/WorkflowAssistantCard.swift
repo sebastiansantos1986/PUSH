@@ -47,7 +47,7 @@ struct WorkflowAssistantCard:View {
             Picker("Another goal",selection:value(\.target)){ForEach(WorkflowTarget.allCases){Text($0.title).tag($0)}}
             if recipe.target == .major {Picker("Generation",selection:value(\.major)){Text("Tahoe 26.x").tag(26);Text("Sequoia 15.x").tag(15);Text("Sonoma 14.x").tag(14);Text("macOS 27.x").tag(27)}}
             Link("Installer discovery setup (Mist)",destination:URL(string:"https://github.com/ninxsoft/mist-cli")!)
-            if recipe.target == .fixed {TextField("Exact version",text:value(\.fixedVersion)).textFieldStyle(.roundedBorder);Button("Choose from the release catalog"){store.document=recipe.proposed(from:store.document);navigate(.catalog)}}
+            if recipe.target == .fixed {TextField("Exact version",text:value(\.fixedVersion)).textFieldStyle(.roundedBorder);FixedTargetFollowUpPicker(version:recipe.fixedVersion,holdAtTarget:value(\.staysOnFixedTarget));Button("Choose from the release catalog"){store.document=recipe.proposed(from:store.document);navigate(.catalog)}}
         case .timing:
             Picker("Deadline",selection:value(\.hasDeadline)){Text("A specific date and time").tag(true);Text("Days after each update is found").tag(false)}
             if recipe.hasDeadline {

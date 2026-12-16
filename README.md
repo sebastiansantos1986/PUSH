@@ -58,6 +58,13 @@ Required campaigns need an enabled automatic-check policy and installed/running 
 
 Explicit YAML `update.deadline` values override automatic deadlines and must include an ISO 8601 date, time and timezone. A deadline passing does not by itself enable automatic installation: the reviewed enforcement settings and valid authorization also matter. Optional Self Service offers do not change campaign deadlines or deferrals.
 
+**A fixed `update.targetVersion` is a minimum.** Until the Mac runs that version, PUSH prompts for it with its deadline. Once it is installed, PUSH keeps discovering newer stable releases within the Mac's macOS major (for example 27.2.1 → 27.3 → 27.4, never 28) and each new release gets its own automatic deadline (`auto.minorDeadlineDays`) and a fresh deferral count. `auto.skipVersions`, `auto.skipBetas`, `auto.maximumMajorVersion`, deferral limits, DDM step-aside, dry run and working hours still apply. A fixed target never starts a major upgrade by itself, even with `auto.minorOnly: false`; major upgrades need `auto.trackLatest: true` with `auto.minorOnly: false`, or `auto.enforceMinimumMajorVersion`.
+
+- `auto.holdAtTarget: true` restores the earlier behaviour: the Mac stays on the target and PUSH stays silent while it is compliant.
+- An explicit `update.deadline` belongs to the target it was set for. When discovery moves to a newer release it records `update.deadlineTarget` (the version the override belongs to) next to the other discovery fields, and the override no longer applies to the new release. An override that has already passed never applies to a newer release. `push-cli config set update.deadline …` binds a new override to the configured target again.
+- `push-cli status` and `push-cli config validate` show the effective policy, for example `Discovery policy: Fixed target 27.2.1 reached → keeping current within macOS 27` or `Holding at 27.2.1 (holdAtTarget)`, and where the deadline comes from.
+- `auto.skipVersions` accepts `"27.3, 27.3.1"` or `["27.3", "27.3.1"]` on one line.
+
 Before a pilot, also note:
 
 - **Keys missing from YAML use built-in defaults that are not the paused template**: `auto.enabled`, `update.autoInstallAfterDeadline`, `auto.autoInstallNonSystemUpdates` and `uptime.enabled` default to `true` in code. Generated configurations should state every enforcement key explicitly.

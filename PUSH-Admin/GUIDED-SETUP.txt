@@ -31,9 +31,13 @@ in the preview. Attached PNG assets can be exported/applied with the draft.
 macOS: Leave checks disabled, follow updates within the current major, allow
 compatible major upgrades, or configure a fixed target. Tracking presets preserve
 explicit deadline overrides, hours, authorization references and enforcement choices.
+A fixed target is a minimum. Choose what happens once it is installed: keep Macs
+current within that macOS generation (recommended; newer releases get automatic
+deadlines and no major upgrade starts) or stay on the version (auto.holdAtTarget).
 Set toast interval (3600 seconds is hourly), hours, grace days and deadline behavior.
-An explicit YAML deadline always overrides generated target-specific deadlines.
-Review old expired overrides rather than assuming discovery replaces them.
+An explicit YAML deadline overrides the generated deadline for the configured target.
+After that target is installed, newer releases get their own automatic deadlines; an
+expired override never applies to a newer release.
 
 Apps: Explicitly approve apps from the PUSH app catalog, or every verified catalog app.
 Choose grouped reminders and whether closed apps can update automatically.

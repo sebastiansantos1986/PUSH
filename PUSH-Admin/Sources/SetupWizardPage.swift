@@ -112,7 +112,10 @@ struct SetupWizardPage:View {
             AdminCard {
                 Label("Which releases should PUSH follow?",systemImage:"sparkles").font(.headline)
                 Picker("Release policy",selection:Binding(get:{document.setupStrategy},set:{store.document.chooseSetupStrategy($0)})) {ForEach(SetupMacStrategy.allCases){Text($0.rawValue).tag($0)}}
-                if document.setupStrategy == .fixed {input("Required macOS version","update.targetVersion")}
+                if document.setupStrategy == .fixed {
+                    input("Required macOS version","update.targetVersion")
+                    FixedTargetFollowUpPicker(version:document.setupValue("update.targetVersion"),holdAtTarget:flag("auto.holdAtTarget"))
+                }
                 if [.minor,.major].contains(document.setupStrategy) {
                     Text("PUSH keeps discovering eligible stable releases after the previous target is met. A preset changes discovery fields only; it preserves your deadline override and installation choices.").font(.callout).foregroundStyle(.secondary)
                 }
@@ -131,7 +134,7 @@ struct SetupWizardPage:View {
                 count("Allowed deferrals","update.maxDeferrals",5,0...100)
                 input("YAML deadline override · optional ISO 8601 timestamp","update.deadline")
                 Button("Clear override and use automatic grace periods"){store.document.edits["update.deadline"]=""}.disabled(document.setupValue("update.deadline").isEmpty)
-                Text("An explicit override wins for every discovered target, including when it is already expired. Empty uses the target-specific automatic deadline. Full prompts follow the separate daily schedule. Due dates still require an active monitor and an eligible user session.").font(.caption).foregroundStyle(.secondary)
+                Text("An explicit override applies to the configured target. After that target is installed, each newer release gets its own automatic deadline, and an expired override never applies to a newer release. Empty uses the target-specific automatic deadline. Full prompts follow the separate daily schedule. Due dates still require an active monitor and an eligible user session.").font(.caption).foregroundStyle(.secondary)
             }
             AdminCard {
                 Label("What may happen after the deadline?",systemImage:"arrow.down.circle").font(.headline)

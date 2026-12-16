@@ -49,7 +49,7 @@ struct WorkflowBuilderPage:View {
                 Text("Which macOS should these Macs run?").font(.headline)
                 Picker("Update goal",selection:binding(\.target)){ForEach(WorkflowTarget.allCases){Text($0.title).tag($0)}}
                 if recipe.target == .major {Picker("Generation",selection:binding(\.major)){Text("Tahoe 26.x").tag(26);Text("Sequoia 15.x").tag(15);Text("Sonoma 14.x").tag(14);Text("macOS 27.x").tag(27)}}
-                if recipe.target == .fixed {TextField("Exact macOS version",text:binding(\.fixedVersion)).textFieldStyle(.roundedBorder)}
+                if recipe.target == .fixed {TextField("Exact macOS version",text:binding(\.fixedVersion)).textFieldStyle(.roundedBorder);FixedTargetFollowUpPicker(version:recipe.fixedVersion,holdAtTarget:binding(\.staysOnFixedTarget))}
                 Text("The default stays within Tahoe 26.x. Endpoint discovery selects an available eligible release; this screen does not claim the latest point release.").font(.caption).foregroundStyle(.secondary)
             }}
             AdminCard {
@@ -71,7 +71,7 @@ struct WorkflowBuilderPage:View {
             Text("Which macOS should your Macs reach?").font(.headline)
             Picker("Update goal",selection:binding(\.target)){ForEach(WorkflowTarget.allCases){Text($0.title).tag($0)}}
             if recipe.target == .major {Picker("macOS generation",selection:binding(\.major)){Text("Tahoe 26.x").tag(26);Text("Sequoia 15.x").tag(15);Text("Sonoma 14.x").tag(14);Text("macOS 27.x").tag(27)};Text("Uses the latest eligible stable release in this generation and stays within it. Compatibility and availability are checked on each endpoint.").font(.caption).foregroundStyle(.secondary)}
-            if recipe.target == .fixed {TextField("Exact version, such as 26.7.2",text:binding(\.fixedVersion)).textFieldStyle(.roundedBorder);Button("Choose from release catalog"){store.document=proposal;navigate(.catalog)}}
+            if recipe.target == .fixed {TextField("Exact version, such as 26.7.2",text:binding(\.fixedVersion)).textFieldStyle(.roundedBorder);FixedTargetFollowUpPicker(version:recipe.fixedVersion,holdAtTarget:binding(\.staysOnFixedTarget));Button("Choose from release catalog"){store.document=proposal;navigate(.catalog)}}
             Picker("Installation authorization",selection:binding(\.authorization)){ForEach(WorkflowAuthorization.allCases){Text($0.title).tag($0)}}
             Text(recipe.authorization == .userKeychain ? "PUSH reuses its existing user login Keychain entry. If missing or invalid, it asks the user and saves securely with their consent. A user who has never authorized cannot be updated unattended through this path.":"Existing IT credentials and Secure Token/volume ownership must be provisioned separately. This builder never embeds passwords in the package.").font(.callout).foregroundStyle(.secondary)
             Toggle("Include Tahoe replacement-review inventory",isOn:binding(\.includeTahoeAudit)).disabled(recipe.target != .major || recipe.major != 26)

@@ -18,14 +18,23 @@ enum SetupAdvisor {
         if !document.setupFlag("auto.enabled") || !document.setupFlag("auto.trackLatest") {
             add("discovery","Follow new updates automatically","Use stable updates within the current major release, hourly toasts and automatic deadlines from first discovery. Your explicit deadline, dry-run choice and installation policy stay unchanged.",.suggestion,smartDefaults,"Use recommended discovery settings")
         } else {add("discovery","Automatic release tracking is selected","PUSH can discover later eligible releases after meeting the saved target. Monitoring and endpoint authorization still need to be ready.",.ready)}
-        if !document.setupFlag("auto.minorOnly") {add("major","Major upgrades are allowed","This policy can move users to a new macOS major version. Keep this choice only after testing your apps and compatible installers.",.attention)}
+        let fixedTarget=document.setupValue("update.targetVersion")
+        if document.setupFlag("auto.enabled") && !document.setupFlag("auto.trackLatest") && !fixedTarget.isEmpty {
+            let generation=FixedTargetFollowUp.generationText(fixedTarget)
+            if document.setupFlag("auto.holdAtTarget") {
+                add("holdAtTarget","Macs stay on \(fixedTarget)","After \(fixedTarget) is installed PUSH stays silent, even when Apple releases newer security updates in \(generation). Treat it as a minimum to keep Macs current with automatic deadlines.",.attention,["auto.holdAtTarget":"false"],"Keep Macs current within \(generation)")
+            } else {
+                add("holdAtTarget","\(fixedTarget) is a minimum","After \(fixedTarget) is installed, PUSH keeps Macs current within \(generation). Each newer release gets its own automatic deadline; no major upgrade starts.",.ready)
+            }
+        }
+        if !document.setupFlag("auto.minorOnly") && (document.setupFlag("auto.trackLatest") || fixedTarget.isEmpty) {add("major","Major upgrades are allowed","This policy can move users to a new macOS major version. Keep this choice only after testing your apps and compatible installers.",.attention)}
         if !document.setupFlag("auto.skipBetas") {add("betas","Exclude beta releases","Use stable releases for employee computers.",.suggestion,["auto.skipBetas":"true"])}
         if document.setupValue("update.toastIntervalSeconds") != "3600" {add("hourly","Use hourly toast reminders","Set the ordinary toast interval to one hour; this is separate from the five-minute background check.",.suggestion,["update.toastIntervalSeconds":"3600"])}
         if document.setupFlag("schedule.respectAlertWindow") {add("hours","Reminders are limited to working hours","Users will not receive ordinary reminders outside the saved window. Turn off that restriction for your around-the-clock awareness policy; session and meeting checks still apply.",.suggestion,["schedule.respectAlertWindow":"false"])}
         let deadline=document.setupValue("update.deadline")
         if !deadline.isEmpty {
             let expired=ISO8601DateFormatter().date(from:deadline).map{$0<=now} ?? false
-            add("deadline",expired ? "The explicit deadline has passed":"An explicit deadline overrides automatic timing","This YAML override remains authoritative, including for future targets. Clear it only if you want per-release deadlines anchored to first discovery.",expired ? .attention:.suggestion,["update.deadline":""],"Use per-release automatic deadlines")
+            add("deadline",expired ? "The explicit deadline has passed":"An explicit deadline overrides automatic timing","This YAML override governs the configured target. After that target is installed, newer releases get automatic deadlines from first discovery; an expired override never applies to a newer release. Clear it to use per-release automatic deadlines for every target.",expired ? .attention:.suggestion,["update.deadline":""],"Use per-release automatic deadlines")
         }
         if document.setupFlag("debug.dryRun") {add("dry","Dry-run is enabled","This package can be installed for inspection, but live monitor activation is unavailable. Disable dry-run deliberately when preparing a managed live pilot.",.attention)}
         if document.setupFlag("auto.enabled"),document.setupFlag("update.autoInstallAfterDeadline") || document.setupFlag("update.silentInstallAfterDeadline") {

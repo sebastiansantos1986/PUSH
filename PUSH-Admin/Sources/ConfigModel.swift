@@ -60,9 +60,9 @@ let configGroups: [ConfigGroup] = [
         .init("ui.requireDeferralReason","Ask for a reason when choosing Later",.boolean,"false"),
         .init("ui.logoPath","Deployed logo path"), .init("ui.sfSymbolName","System symbol name"), .init("ui.hardBlockFullscreen","Cover all displays for hard blocks",.boolean,"false")]),
     .init(id:"updates", title:"Update policy", subtitle:"Choose the target explicitly, or let PUSH detect updates after deployment.", icon:"arrow.down.circle", fields:[
-        .init("update.targetVersion","Required macOS version",.text,"","Use a full minimum version such as 27.0. Eligible native updates may meet it with a newer stable point release in the same generation. Selecting a catalog release fills this field."),
+        .init("update.targetVersion","Required macOS version",.text,"","Use a full minimum version such as 27.0. Eligible native updates may meet it with a newer stable point release in the same generation. Once it is installed, PUSH keeps Macs current within that macOS generation unless \"Stay on this version\" is chosen. Selecting a catalog release fills this field."),
         .init("update.macOSName","macOS display name",.text,"macOS"), .init("update.releaseType","Update type",.choice(["minor","major"]),"minor"),
-        .init("update.deadline","Deadline (ISO 8601)",.text,"","Overrides the automatic deadline, including for new targets. Clear it to use days from first detection. Example: 2026-12-01T18:00:00Z."),
+        .init("update.deadline","Deadline (ISO 8601)",.text,"","Overrides the automatic deadline for the configured target. After that target is installed, each newer release PUSH finds gets its own automatic deadline; an expired override never applies to a newer release. Clear it to use days from first detection. Example: 2026-12-01T18:00:00Z."),
         .init("update.deadlineRecoveryEnabled","Enable deadline failure recovery",.boolean,"true"),
         .init("update.retryCountdownMinutes","Recovery countdown · minutes",.number(1...60),"10"),
         .init("update.retryBackoffMinutes","Automatic retry spacing · minutes",.number(5...240),"30"),
@@ -77,7 +77,8 @@ let configGroups: [ConfigGroup] = [
         .init("update.forceRestartAfterInstall","Request restart after installation",.boolean,"false")]),
     .init(id:"detection", title:"Automatic detection", subtitle:"Discovery and enforcement are separate from checking the catalog in this app.", icon:"sparkle.magnifyingglass", fields:[
         .init("auto.enabled","Enable PUSH auto-check policy",.boolean,"false"),
-        .init("auto.trackLatest","Keep following new releases after the saved target is met",.boolean,"false"),
+        .init("auto.trackLatest","Follow the latest release instead of a fixed target",.boolean,"false"),
+        .init("auto.holdAtTarget","Stay on a fixed target after it is installed",.boolean,"false","Off (recommended): once the required version is installed, PUSH keeps Macs current within that macOS generation. On: Macs stay on the required version and PUSH stays silent while they meet it."),
         .init("auto.useMist","Also discover compatible full installers using mist-cli",.boolean,"true"),
         .init("auto.minorOnly","Limit detection to the current major release",.boolean,"true"),
         .init("auto.skipBetas","Exclude beta releases",.boolean,"true"),

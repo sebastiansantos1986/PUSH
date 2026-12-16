@@ -27,7 +27,7 @@ struct JamfDeploymentSettings:Codable {
         var value=campaign.proposed(from:source)
         if campaign.target == .major {value.edits["update.targetVersion"]="\(campaign.major).0"}
         value.edits["update.prepareAtDeadlineWhenLoggedOut"]="true"
-        value.edits["update.automaticDeadline"]="";value.edits["update.automaticDeadlineTarget"]=""
+        value.edits["update.automaticDeadline"]="";value.edits["update.automaticDeadlineTarget"]="";value.edits["update.deadlineTarget"]=""
         // This deployment configures one macOS campaign. Other scheduled modules
         // are not silently enabled by an unrelated draft.
         value.edits["compliance.wallpaperEnabled"]=String(useWallpaper)

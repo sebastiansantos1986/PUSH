@@ -8,7 +8,9 @@ update:
   maxAutomaticRetriesPerDay: 3
   allowUserUpdateRequests: true
   targetVersion: ""
-  # Explicit ISO 8601 override; blank uses the automatic deadline
+  # Explicit ISO 8601 override for the configured target; blank uses the automatic
+  # deadline. Once that target is installed, newer releases get their own automatic
+  # deadline; an expired override never applies to a newer release.
   deadline: ""
   prepareAtDeadlineWhenLoggedOut: true
   silentInstallAfterDeadline: false
@@ -23,6 +25,9 @@ ui:
 auto:
   enabled: false
   trackLatest: false
+  # A fixed update.targetVersion is a minimum: once installed, PUSH keeps the Mac
+  # current within its macOS major. true = stay on the target and stay silent.
+  holdAtTarget: false
   minorOnly: true
   useMist: true
   minorDeadlineDays: 7

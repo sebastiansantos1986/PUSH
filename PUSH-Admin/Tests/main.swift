@@ -335,6 +335,7 @@ snap=reader.load()
 check(snap.mainMonitor.title == "Loaded · not yet verified","manual result never counts as scheduled heartbeat")
 snap.runningOS="27.2";snap.os=nil
 check(snap.modules[0].status == "At the saved target","macOS semantic version comparison handles minor compliance")
+check(snap.modules[0].reason.contains("minimum") && !snap.modules[0].reason.contains("release tracking is not enabled"),"readiness no longer says a reached fixed target stops updates")
 try Data("invalid json".utf8).write(to:readinessFolder.appendingPathComponent("state.json"));snap=reader.load()
 check(snap.modules[0].status == "State needs attention","corrupt saved state does not imply a pending actionable prompt")
 try Data("auto: {enabled: true}".utf8).write(to:readinessFolder.appendingPathComponent("config.yaml"));snap=reader.load()
@@ -852,6 +853,28 @@ check(combined.auto.enabled && combined.apps.enabled && combined.entra.enabled &
 workflow.target = .fixed;workflow.fixedVersion="26.7.2"
 let fixedWorkflow=CLIConfig.parse(yaml:workflow.proposed(from:planned).yaml)
 check(!fixedWorkflow.auto.trackLatest && !fixedWorkflow.auto.minorOnly && fixedWorkflow.update.targetVersion=="26.7.2" && fixedWorkflow.auto.enforceMinimumMajorVersion==0 && fixedWorkflow.auto.maximumMajorVersion==0,"fixed-version recipes clear an earlier tracking generation limit")
+check(!fixedWorkflow.auto.holdAtTarget && workflow.summary.contains("Require macOS 26.7.2 at minimum, then keep Macs current within macOS 26."),"fixed-version recipes keep Macs current within the generation by default")
+workflow.staysOnFixedTarget=true
+let holdingWorkflowDraft=workflow.proposed(from:planned)
+check(CLIConfig.parse(yaml:holdingWorkflowDraft.yaml).auto.holdAtTarget && workflow.summary.contains("Require macOS 26.7.2, then stay on it."),"Stay on the version writes auto.holdAtTarget")
+var reopenedHold=holdingWorkflowDraft;reopenedHold.workflowRecipe=nil
+check(WorkflowRecipe.from(document:reopenedHold,now:workflowNow).staysOnFixedTarget,"an imported fixed policy keeps its hold choice")
+var legacyRecipeJSON=try JSONSerialization.jsonObject(with:JSONEncoder().encode(workflow)) as! [String:Any]
+legacyRecipeJSON.removeValue(forKey:"holdAtTarget")
+let legacyRecipe=try? JSONDecoder().decode(WorkflowRecipe.self,from:JSONSerialization.data(withJSONObject:legacyRecipeJSON))
+check(legacyRecipe != nil && legacyRecipe?.staysOnFixedTarget == false,"recipes saved before the hold choice still open and keep Macs current")
+workflow.staysOnFixedTarget=false
+check(FixedTargetFollowUp.heading(version:"27.2.1")=="Once 27.2.1 is installed:" && FixedTargetFollowUp.keepCurrent.title(version:"27.2.1")=="Keep Macs current within macOS 27 (recommended)" && FixedTargetFollowUp.stay.title(version:"27.2.1")=="Stay on 27.2.1","fixed-target follow-up choice names the version and generation")
+var followUpDraft=ConfigDocument.fresh
+check(followUpDraft.fixedTargetFollowUp == .keepCurrent && !CLIConfig.parse(yaml:followUpDraft.yaml).auto.holdAtTarget && followUpDraft.yaml.contains("holdAtTarget: false"),"fresh drafts state the keep-current default explicitly")
+followUpDraft.chooseFixedTargetFollowUp(.stay)
+check(CLIConfig.parse(yaml:followUpDraft.yaml).auto.holdAtTarget,"the follow-up choice reaches engine YAML")
+followUpDraft.edits["auto.enabled"]="true";followUpDraft.edits["auto.trackLatest"]="false";followUpDraft.edits["update.targetVersion"]="27.2.1"
+let holdAdvice=SetupAdvisor.evaluate(followUpDraft,catalogDate:Date(),catalogCached:false,mistPresent:true)
+check(holdAdvice.contains{$0.id=="holdAtTarget" && $0.changes["auto.holdAtTarget"]=="false"},"advisor offers to keep held Macs current")
+followUpDraft.chooseFixedTargetFollowUp(.keepCurrent);followUpDraft.edits["auto.minorOnly"]="false"
+let minimumAdvice=SetupAdvisor.evaluate(followUpDraft,catalogDate:Date(),catalogCached:false,mistPresent:true)
+check(minimumAdvice.contains{$0.id=="holdAtTarget" && $0.tone == .ready} && !minimumAdvice.contains{$0.id=="major"},"advisor explains a fixed minimum and does not claim it allows major upgrades")
 workflow.target = .current
 let currentWorkflow=CLIConfig.parse(yaml:workflow.proposed(from:planned).yaml)
 check(currentWorkflow.auto.trackLatest && currentWorkflow.auto.minorOnly && currentWorkflow.auto.maximumMajorVersion==0,"current-generation workflows have no invented global generation cap")
@@ -1083,6 +1106,7 @@ for major in [26,27] {
     check(!parsed.auto.enabled && !parsed.auto.trackLatest && parsed.update.deadline.isEmpty && !parsed.update.autoInstallAfterDeadline,"Self Service profile excludes campaign timing \(major)")
     check(!parsed.apps.enabled && !parsed.entra.enabled && !parsed.uptime.enabled && !parsed.compliance.wallpaperEnabled,"Self Service profile excludes unrelated modules \(major)")
     check(parsed.auth.promptUserForInstall && !parsed.debug.dryRun && parsed.auto.maximumMajorVersion==major,"Self Service profile authorizes on demand in the selected generation \(major)")
+    check(parsed.auto.holdAtTarget && parsed.update.deadlineTarget.isEmpty,"Self Service profile stays on its offered version \(major)")
     check(SelfServiceKit.script(major:major).contains("self-service-upgrade --major \(major)") && !SelfServiceKit.script(major:major).contains("auto-check"),"Self Service script calls isolated workflow \(major)")
 }
 check(offerDocument.setupFlag("auto.enabled") && offerDocument.setupFlag("entra.enabled"),"Self Service generation leaves original draft intact")

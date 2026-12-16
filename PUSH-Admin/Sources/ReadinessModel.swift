@@ -93,12 +93,12 @@ struct DashboardHours {
 }
 struct InstalledPolicySummary {
     var macEnabled: Bool, appsEnabled: Bool, entraEnabled: Bool, uptimeEnabled:Bool, dryRun: Bool
-    var target: String, deadline: Date?, tracking: Bool
+    var target: String, deadline: Date?, tracking: Bool, holdAtTarget: Bool = false
     var macHours: DashboardHours, entraHours: DashboardHours
     var approved: [String], autoClosed: Bool, appReminders: Bool
     init(_ config: DashboardConfig) {
         macEnabled=config.auto.enabled;appsEnabled=config.apps.enabled;entraEnabled=config.entra.enabled;uptimeEnabled=config.uptime.enabled;dryRun=config.debug.dryRun
-        target=config.update.targetVersion;deadline=ISO8601DateFormatter().date(from:config.effectiveDeadline);tracking=config.auto.trackLatest
+        target=config.update.targetVersion;deadline=ISO8601DateFormatter().date(from:config.effectiveDeadline);tracking=config.auto.trackLatest;holdAtTarget=config.auto.holdAtTarget
         macHours = .init(start:config.schedule.alertStartHour,end:config.schedule.alertEndHour,weekdays:config.schedule.skipWeekends,restricted:config.schedule.respectAlertWindow)
         entraHours = .init(start:config.entra.startHour,end:config.entra.endHour,weekdays:config.entra.weekdaysOnly)
         approved=AppUpdatePolicy.ids(config.apps.approved).map(AppUpdatePolicy.canonicalAppID);autoClosed=config.apps.autoUpdateClosed;appReminders=config.apps.notifyHourly
@@ -202,7 +202,7 @@ struct ReadinessSnapshot {
         else if mainMonitor.blocksAutomation {mac.status=mainMonitor.title;mac.reason="A saved toast date alone cannot display a reminder. " + mainMonitor.reason;mac.tone = .attention;mac.route = .monitoring;mac.nextStep="Review Deployment and explicitly enable monitoring after checking the live policy."}
         else if p.target.isEmpty {mac.status="Discovery needed";mac.reason="No target is saved yet. A new check must select an eligible release.";mac.tone = .waiting}
         else if AppUpdatePolicy.version(p.target) == nil {mac.status="Invalid target";mac.reason="The saved macOS target could not be interpreted.";mac.tone = .attention}
-        else if !AppUpdatePolicy.newer(p.target,than:runningOS) {mac.status="At the saved target";mac.reason=p.tracking ? "PUSH can continue discovering newer eligible releases.":"The Mac meets the configured target; release tracking is not enabled.";mac.tone = .good}
+        else if !AppUpdatePolicy.newer(p.target,than:runningOS) {mac.status="At the saved target";mac.reason=p.tracking ? "PUSH can continue discovering newer eligible releases.":p.holdAtTarget ? "The Mac meets the configured target and the policy holds it there (auto.holdAtTarget).":"The Mac meets the configured minimum. PUSH keeps it current within its macOS generation; newer releases get their own automatic deadlines.";mac.tone = .good}
         else if os == nil {mac.status="Not checked";mac.reason="No saved macOS check state exists. Run Check now when ready; Refresh does not create a check result.";mac.tone = .waiting}
         else if let error=os?.lastDiscoveryError, !error.isEmpty {mac.status="Discovery needs attention";mac.reason=error;mac.tone = .attention}
         else if let deadline=p.deadline, deadline < now {mac.status="Deadline reached";mac.reason="The next eligible check follows your deadline-install policy. Authorization and preflight requirements still apply.";mac.tone = .attention;mac.nextStep="Review the deadline and installation policy before activating or forcing anything."}

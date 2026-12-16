@@ -29,7 +29,8 @@ enum SelfServiceKit {
         }
         for key in ["preflight.minDiskSpaceGB","preflight.minBatteryPercent","preflight.requireACPower"] {if let value=document.value(key){result.edits[key]=value}}
         for key in ["auto.enabled","auto.trackLatest","auto.autoInstallNonSystemUpdates","update.allowUserUpdateRequests","update.autoInstallAfterDeadline","update.silentInstallAfterDeadline","update.forceRestartAfterInstall","apps.enabled","entra.enabled","uptime.enabled","compliance.wallpaperEnabled","ui.menuBarEnabled"] {result.edits[key]="false"}
-        for key in ["update.deadline","update.automaticDeadline","update.automaticDeadlineTarget"] {result.edits[key]=""}
+        for key in ["update.deadline","update.automaticDeadline","update.automaticDeadlineTarget","update.deadlineTarget"] {result.edits[key]=""}
+        result.edits["auto.holdAtTarget"]="true"
         result.edits["update.targetVersion"]="\(major).0";result.edits["update.macOSName"]=major==26 ? "macOS Tahoe":"macOS";result.edits["update.releaseType"]="major"
         result.edits["auto.maximumMajorVersion"]="\(major)";result.edits["auto.enforceMinimumMajorVersion"]="\(major)"
         result.edits["auth.promptUserForInstall"]="true";result.edits["debug.dryRun"]="false"
