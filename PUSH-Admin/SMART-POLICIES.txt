@@ -21,7 +21,9 @@ until you select Apply in Deployment.
 
 Set minor/major grace days, working hours, and install-after-deadline choices.
 Review the deadline override: it governs the configured target (an expired one makes
-that target overdue), but never applies to a newer release discovered later.
+that target overdue). A newer release discovered after the target is installed gets
+its own automatic deadline; one discovered while the Mac is still behind keeps the
+earlier deadline, so a late Mac stays overdue.
 For live operation, turn off debug.dryRun in the draft. Apply the configuration,
 then choose Enable hourly checks in Deployment. The confirmation shows the actual
 INSTALLED mode, deadline override, and automatic/silent installation settings.
@@ -35,12 +37,27 @@ update.deadline is always the explicit administrator override. Example:
 update:
   deadline: "2026-12-01T18:00:00Z"
 
-The override belongs to the configured target. Once that target is installed and
-discovery moves to a newer release, PUSH records update.deadlineTarget (the version the
-override belongs to) and the newer release uses its automatic deadline. An override
-that has already passed never applies to a newer release. Setting update.deadline
-again with push-cli config set binds it to the configured target.
-Use an ISO 8601 timestamp with its time zone. Invalid overrides block update actions.
+The override belongs to the configured target. When discovery moves to a newer
+release, PUSH records update.deadlineTarget (the version the override belongs to).
+Setting update.deadline or update.targetVersion again with push-cli config set binds
+the deadline to the configured target (it clears update.deadlineTarget).
+
+Late Macs stay overdue:
+- Previous target installed (or no previous target or deadline): the newer release
+  gets a fresh automatic window and a fresh deferral count. A passed override stays
+  with the release it was set for.
+- Previous target NOT installed: the newer release keeps the earlier of the previous
+  effective deadline (override or automatic) and its own automatic deadline. A passed
+  deadline stays in force, so hard block and enforcement continue and ask for the
+  newest release. Deferrals already used still count; a Mac past its deadline keeps
+  its deferral budget exhausted. push-cli status shows, for example,
+  "Deadline: 2026-12-22T23:49:29Z (carried over - 27.2.1 was not installed by its deadline)".
+
+Use an ISO 8601 timestamp with its time zone. push-cli config set refuses anything
+else and writes nothing, for example:
+  sudo push-cli config set update.deadline "2026-12-20T17:00:00-06:00"
+An invalid override already in YAML means no deadline is enforced and update actions
+stop; push-cli status and push-cli config validate name it as "not a date".
 Clear it to use the automatic grace period:
 
 update:

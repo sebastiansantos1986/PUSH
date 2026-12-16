@@ -34,7 +34,7 @@ enum SetupAdvisor {
         let deadline=document.setupValue("update.deadline")
         if !deadline.isEmpty {
             let expired=ISO8601DateFormatter().date(from:deadline).map{$0<=now} ?? false
-            add("deadline",expired ? "The explicit deadline has passed":"An explicit deadline overrides automatic timing","This YAML override governs the configured target. After that target is installed, newer releases get automatic deadlines from first discovery; an expired override never applies to a newer release. Clear it to use per-release automatic deadlines for every target.",expired ? .attention:.suggestion,["update.deadline":""],"Use per-release automatic deadlines")
+            add("deadline",expired ? "The explicit deadline has passed":"An explicit deadline overrides automatic timing","This YAML override governs the configured target. After that target is installed, newer releases get automatic deadlines from first discovery; a Mac still behind when a newer release appears keeps the earlier deadline, so it stays overdue. Clear it to use per-release automatic deadlines for every target.",expired ? .attention:.suggestion,["update.deadline":""],"Use per-release automatic deadlines")
         }
         if document.setupFlag("debug.dryRun") {add("dry","Dry-run is enabled","This package can be installed for inspection, but live monitor activation is unavailable. Disable dry-run deliberately when preparing a managed live pilot.",.attention)}
         if document.setupFlag("auto.enabled"),document.setupFlag("update.autoInstallAfterDeadline") || document.setupFlag("update.silentInstallAfterDeadline") {

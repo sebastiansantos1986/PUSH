@@ -36,8 +36,9 @@ current within that macOS generation (recommended; newer releases get automatic
 deadlines and no major upgrade starts) or stay on the version (auto.holdAtTarget).
 Set toast interval (3600 seconds is hourly), hours, grace days and deadline behavior.
 An explicit YAML deadline overrides the generated deadline for the configured target.
-After that target is installed, newer releases get their own automatic deadlines; an
-expired override never applies to a newer release.
+After that target is installed, newer releases get their own automatic deadlines. A Mac
+that has not installed it when a newer release appears keeps the earlier deadline, so a
+late Mac stays overdue and is asked for the newest release.
 
 Apps: Explicitly approve apps from the PUSH app catalog, or every verified catalog app.
 Choose grouped reminders and whether closed apps can update automatically.

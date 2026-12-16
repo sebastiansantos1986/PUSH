@@ -134,7 +134,7 @@ struct SetupWizardPage:View {
                 count("Allowed deferrals","update.maxDeferrals",5,0...100)
                 input("YAML deadline override · optional ISO 8601 timestamp","update.deadline")
                 Button("Clear override and use automatic grace periods"){store.document.edits["update.deadline"]=""}.disabled(document.setupValue("update.deadline").isEmpty)
-                Text("An explicit override applies to the configured target. After that target is installed, each newer release gets its own automatic deadline, and an expired override never applies to a newer release. Empty uses the target-specific automatic deadline. Full prompts follow the separate daily schedule. Due dates still require an active monitor and an eligible user session.").font(.caption).foregroundStyle(.secondary)
+                Text("An explicit override applies to the configured target. After that target is installed, each newer release gets its own automatic deadline; a Mac still behind when a newer release appears keeps the earlier deadline. Empty uses the target-specific automatic deadline. Full prompts follow the separate daily schedule. Due dates still require an active monitor and an eligible user session.").font(.caption).foregroundStyle(.secondary)
             }
             AdminCard {
                 Label("What may happen after the deadline?",systemImage:"arrow.down.circle").font(.headline)

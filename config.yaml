@@ -10,7 +10,8 @@ update:
   targetVersion: ""
   # Explicit ISO 8601 override for the configured target; blank uses the automatic
   # deadline. Once that target is installed, newer releases get their own automatic
-  # deadline; an expired override never applies to a newer release.
+  # deadline. A Mac that has not installed it when a newer release appears keeps the
+  # earlier deadline (a passed one stays passed). Example: "2026-12-20T17:00:00-06:00"
   deadline: ""
   prepareAtDeadlineWhenLoggedOut: true
   silentInstallAfterDeadline: false

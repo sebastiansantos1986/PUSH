@@ -62,7 +62,7 @@ let configGroups: [ConfigGroup] = [
     .init(id:"updates", title:"Update policy", subtitle:"Choose the target explicitly, or let PUSH detect updates after deployment.", icon:"arrow.down.circle", fields:[
         .init("update.targetVersion","Required macOS version",.text,"","Use a full minimum version such as 27.0. Eligible native updates may meet it with a newer stable point release in the same generation. Once it is installed, PUSH keeps Macs current within that macOS generation unless \"Stay on this version\" is chosen. Selecting a catalog release fills this field."),
         .init("update.macOSName","macOS display name",.text,"macOS"), .init("update.releaseType","Update type",.choice(["minor","major"]),"minor"),
-        .init("update.deadline","Deadline (ISO 8601)",.text,"","Overrides the automatic deadline for the configured target. After that target is installed, each newer release PUSH finds gets its own automatic deadline; an expired override never applies to a newer release. Clear it to use days from first detection. Example: 2026-12-01T18:00:00Z."),
+        .init("update.deadline","Deadline (ISO 8601)",.text,"","Overrides the automatic deadline for the configured target. After that target is installed, each newer release PUSH finds gets its own automatic deadline; a Mac still behind when a newer release appears keeps the earlier deadline. Clear it to use days from first detection. Example: 2026-12-01T18:00:00Z."),
         .init("update.deadlineRecoveryEnabled","Enable deadline failure recovery",.boolean,"true"),
         .init("update.retryCountdownMinutes","Recovery countdown · minutes",.number(1...60),"10"),
         .init("update.retryBackoffMinutes","Automatic retry spacing · minutes",.number(5...240),"30"),
