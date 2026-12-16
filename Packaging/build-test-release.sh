@@ -20,7 +20,7 @@ xcodebuild -project PUSH.xcodeproj -scheme PUSH-All -configuration Release \
 #   PUSH_INSTALLER_IDENTITY  Developer ID Installer identity (signs the packages)
 #   PUSH_SIGNING_KEYCHAIN    optional keychain holding both identities
 #   PUSH_NOTARIZE=1          notarize + staple (needs PUSH_NOTARY_KEY_PATH, PUSH_NOTARY_KEY_ID,
-#                            PUSH_NOTARY_ISSUER_ID; see Packaging/notarize-package.sh)
+#                            PUSH_NOTARY_ISSUER_ID, or PUSH_NOTARY_PROFILE; see Packaging/notarize-package.sh)
 #   PUSH_BUILD_ADMIN=0       skip PUSH Admin (default 1)
 if [[ -n "${PUSH_CODESIGN_IDENTITY:-}" || -n "${PUSH_INSTALLER_IDENTITY:-}" ]]; then
     [[ -n "${PUSH_CODESIGN_IDENTITY:-}" && -n "${PUSH_INSTALLER_IDENTITY:-}" ]] || { echo 'Signing mode needs both PUSH_CODESIGN_IDENTITY and PUSH_INSTALLER_IDENTITY.' >&2; exit 2; }
