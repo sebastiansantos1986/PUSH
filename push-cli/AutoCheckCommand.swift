@@ -55,7 +55,7 @@ struct AutoCheckCommand {
         let audit = RuntimeHealthScope(module:"macos",scheduled:args.contains("--scheduled"))
         defer { audit.finish() }
         guard !runOSChecks || config.update.deadline.isEmpty || ISO8601DateFormatter().date(from: config.update.deadline) != nil else {
-            cliError("update.deadline must include an ISO 8601 date, time, and time zone."); return
+            cliError((ConfigValueCheck.invalidDeadlineNote(config.update.deadline) ?? "update.deadline must include an ISO 8601 date, time, and time zone") + ". Fix: " + ConfigValueCheck.deadlineExample); return
         }
         try? FileManager.default.createDirectory(atPath: managedBase, withIntermediateDirectories: true)
         let lock = open(managedBase + "/auto-check.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
@@ -177,9 +177,21 @@ struct AutoCheckCommand {
             current: current, firstSeen: DetectionLog.firstSeen(version: best.version) ?? Date())
         let changed = adoption.changed
         cfg = adoption.config
+        let carry = adoption.carry
         if changed && cfg.update.deadlineTarget != previous.update.deadlineTarget {
             let binding = cfg.update.deadlineTarget
             cliLog("[AutoCheck] Deadline override \(cfg.update.deadline) belongs to macOS \(binding)" + (sameOSVersion(binding, best.version) ? "; it still applies to \(best.version)" : "; \(best.version) uses its own automatic deadline \(cfg.update.automaticDeadline)"))
+        }
+        if changed, let from = carry.carriedFrom {
+            if carry.overdue {
+                cliLog("[AutoCheck] macOS \(from) was not installed by its deadline \(carry.carriedDeadline) (running \(current)); \(best.version) keeps that deadline, so this Mac stays overdue and enforcement now asks for \(best.version). Deferrals stay used.")
+            } else {
+                cliLog("[AutoCheck] macOS \(from) is not installed yet (running \(current)); \(best.version) keeps the earlier deadline \(carry.carriedDeadline) instead of a new automatic window. Deferrals already used still count.")
+            }
+        } else if changed && carry.previousUnmet {
+            cliLog("[AutoCheck] macOS \(previous.update.targetVersion) is not installed yet (running \(current)); \(best.version)'s automatic deadline \(cfg.effectiveDeadline) is earlier and applies. Deferrals already used still count.")
+        } else if changed {
+            cliLog("[AutoCheck] New target \(best.version) gets a fresh automatic deadline window: \(cfg.effectiveDeadline)")
         }
         guard (try? String(contentsOfFile: cfgPath, encoding: .utf8)) == original else {
             cliError("Configuration changed during discovery; retry to use the new policy."); return
@@ -196,11 +208,23 @@ struct AutoCheckCommand {
             known.deferralTarget = best.version
             try? saveState(known)
         }
+        if changed {
+            known.deadlineCarry = DiscoveryPolicy.carryRecord(carry: carry, newTarget: best.version, existing: known.deadlineCarry)
+            if !freshTarget {
+                do { try saveState(known) } catch { cliError("Could not save discovery state; no action started."); return }
+            }
+        }
         if freshTarget {
-            cliLog("[AutoCheck] New target \(best.version) (deferrals were counted for \(known.deferralTarget ?? "an earlier target")); deferrals start fresh")
             var state = known
             state.deferralTarget = best.version
-            state.deferralCount = 0
+            // A target that inherited an unmet target's deadline does not get a new
+            // deferral budget; an overdue one keeps its budget exhausted.
+            state.deferralCount = changed ? DiscoveryPolicy.deferralsAfterAdoption(carry: carry, previousCount: known.deferralCount, maxDeferrals: cfg.update.maxDeferrals) : 0
+            if state.deferralCount > 0 {
+                cliLog("[AutoCheck] New target \(best.version) (deferrals were counted for \(known.deferralTarget ?? "an earlier target")); \(state.deferralCount) of \(cfg.update.maxDeferrals) deferrals stay used because \(previous.update.targetVersion) was not installed")
+            } else {
+                cliLog("[AutoCheck] New target \(best.version) (deferrals were counted for \(known.deferralTarget ?? "an earlier target")); deferrals start fresh")
+            }
             state.nextNudgeDate = .distantPast
             state.nextToastDate = .distantPast
             state.lastToastShownAt = nil
@@ -216,8 +240,9 @@ struct AutoCheckCommand {
             }
         }
         cliInfo("Target:", best.version)
-        cliInfo("Deadline:", cfg.effectiveDeadline)
-        cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: cfg))
+        let activeCarry = DiscoveryPolicy.activeCarry(config: cfg, state: loadState())
+        cliInfo("Deadline:", cfg.effectiveDeadline + (activeCarry.map { " (" + DiscoveryPolicy.carryNote($0) + ")" } ?? ""))
+        cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: cfg, carry: activeCarry))
         if !checkOnly {WallpaperEnforcement(config:cfg).run(running:current)}
         if checkOnly { cliPrint("Check complete. No popup, download, or installation was started."); return }
         if !checkOnly,!installNow,let request=UserRequests.take(config:cfg) {

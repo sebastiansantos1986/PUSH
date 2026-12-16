@@ -197,6 +197,9 @@ struct ConfigCommand {
             cliError("No config found"); exit(1)
         }
 
+        if args.count > 2 {
+            cliWarning("config set uses only the first value after the key; ignored: " + ConfigValueCheck.shown(args.dropFirst(2).joined(separator: " ")) + ". Quote a value that contains spaces.")
+        }
         let key   = args[0]
         let value = args[1]
 
@@ -228,11 +231,17 @@ struct ConfigCommand {
             let loggedValue = isSensitiveConfigKey(key) ? redactedValue(value) : value
             cliSuccess("Set \(key) = \(loggedValue)")
             cliInfo("Previous config backup:",backup.path)
+        } catch let rejection as ConfigValueRejection {
+            cliError("Configuration was not updated: " + rejection.reason)
+            for line in rejection.guidance { cliPrint("  " + line) }
+            exit(1)
         } catch { cliError("Configuration was not updated: \(error.localizedDescription)"); exit(1) }
     }
 
     /// A missing supported field is an upsert, including in an older installed YAML.
-    static func upsertingConfig(_ source: String, key: String, value: String) throws -> String {
+    /// Values for known typed keys are validated first (see ConfigValueCheck); a rejected
+    /// value throws ConfigValueRejection and nothing is written.
+    static func upsertingConfig(_ source: String, key: String, value: String, catalogIDs: Set<String>? = nil) throws -> String {
         let parts = key.split(separator:".",omittingEmptySubsequences:false).map(String.init)
         guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { throw CLIError.invalidKey(key) }
         guard !CLIConfig.isCredentialKey(parts[1]) else {
@@ -243,15 +252,15 @@ struct ConfigCommand {
         guard let sample = fields?[parts[1]] else { throw CLIError.invalidKey(key) }
         let encoded: String
         if sample is String {
+            try ConfigValueCheck.checkText(key: key, value: value, catalogIDs: catalogIDs)
             let encoder = JSONEncoder(); encoder.outputFormatting = [.withoutEscapingSlashes]
             encoded = String(decoding:try encoder.encode(value),as:UTF8.self)
         } else if let number = sample as? NSNumber {
             if CFGetTypeID(number) == CFBooleanGetTypeID() {
-                guard ["true","false"].contains(value) else { throw CLIError.invalidValue("\(key) requires true or false") }
+                try ConfigValueCheck.checkBool(key: key, value: value)
                 encoded = value
             } else {
-                guard let integer = Int(value) else { throw CLIError.invalidValue("\(key) requires an integer") }
-                encoded = String(integer)
+                encoded = String(try ConfigValueCheck.checkInteger(key: key, value: value))
             }
         } else { throw CLIError.invalidValue("\(key) is not a scalar setting") }
         guard !source.trimmingCharacters(in:.whitespacesAndNewlines).hasPrefix("{"), !source.contains("\t") else { throw CLIError.invalidValue("Use PUSH block YAML with spaces before editing this configuration") }
@@ -265,9 +274,9 @@ struct ConfigCommand {
         }
         guard headers <= 1 else { throw CLIError.invalidValue("Merge duplicate \(parts[0]) sections before editing") }
         var result = updatingYAMLScalar(source,section:[parts[0]],field:parts[1],encoded:encoded)
-        // A new explicit deadline belongs to the configured target, not to the target
-        // an earlier override was recorded for.
-        if key == "update.deadline", !CLIConfig.parse(yaml:result).update.deadlineTarget.isEmpty {
+        // A new explicit deadline, or a new target set by the admin, belongs to the
+        // configured target, not to the target an earlier override was recorded for.
+        if key == "update.deadline" || key == "update.targetVersion", !CLIConfig.parse(yaml:result).update.deadlineTarget.isEmpty {
             result = updatingYAMLScalar(result,section:["update"],field:"deadlineTarget",encoded:"\"\"")
         }
         let forbidden = CLIConfig.forbiddenCredentialKeys(in:result)
@@ -315,8 +324,8 @@ struct ConfigCommand {
         if config.update.targetVersion.isEmpty && !config.auto.trackLatest {
             issues.append("update.targetVersion is not set — run: sudo push-cli auto-check")
         }
-        if !config.update.deadline.isEmpty && ISO8601DateFormatter().date(from: config.update.deadline) == nil {
-            issues.append("update.deadline must be an ISO 8601 timestamp with time zone")
+        if let invalid = ConfigValueCheck.invalidDeadlineNote(config.update.deadline) {
+            issues.append(invalid + ". Use " + ConfigValueCheck.dateFormat + ", for example: " + ConfigValueCheck.deadlineExample)
         }
         if !(1...365).contains(config.auto.minorDeadlineDays) || !(1...365).contains(config.auto.majorDeadlineDays) {
             issues.append("Automatic deadline days must be between 1 and 365")
@@ -371,3 +380,101 @@ private func redactedValue(_ value: String) -> String {
 }
 
 func redactConfigContent(_ content: String) -> String { CLIConfig.redactedForDisplay(content) }
+
+// MARK: - Value checks for config set
+
+/// A value config set refused. Nothing was written.
+struct ConfigValueRejection: Error, LocalizedError {
+    let key: String
+    let reason: String
+    let format: String
+    let example: String
+    var errorDescription: String? { reason }
+    var guidance: [String] { ["Accepted: " + format, "Example: " + example] }
+}
+
+/// Checks config set runs for known typed keys before anything is written. Keys
+/// without a rule keep the plain string/boolean/integer handling.
+enum ConfigValueCheck {
+    static let dateFormat = "an ISO 8601 date, time and time zone (2026-12-20T17:00:00-06:00 or 2026-12-20T23:00:00Z), or \"\" to clear it"
+    static let deadlineExample = "sudo push-cli config set update.deadline \"2026-12-20T17:00:00-06:00\""
+    /// Date settings, checked with the parser the engine enforces them with.
+    static let dateKeys: Set<String> = ["update.deadline", "update.automaticDeadline", "apps.deadline",
+                                        "apps.chromeDeadline", "apps.firefoxDeadline", "apps.vscodeDeadline"]
+    /// macOS version settings: empty, or 2–3 numeric parts.
+    static let versionKeys: Set<String> = ["update.targetVersion", "update.deadlineTarget", "update.automaticDeadlineTarget"]
+    /// The ranges the engine accepts or clamps to.
+    static let integerRanges: [String: ClosedRange<Int>] = [
+        "auto.minorDeadlineDays": 1...365, "auto.majorDeadlineDays": 1...365,
+        "ddm.graceDays": 0...365, "apps.graceDays": 1...365,
+        "apps.maxDownloadMB": 1...8192, "apps.downloadTimeoutMinutes": 1...180, "apps.latestCheckHours": 1...168,
+        "update.maxDeferrals": 0...Int.max, "auto.minorMaxDeferrals": 0...Int.max, "auto.majorMaxDeferrals": 0...Int.max,
+        "ui.popupOpacityPercent": 55...100
+    ]
+
+    /// A pasted command line or note is shown shortened.
+    static func shown(_ value: String, limit: Int = 60) -> String {
+        let flat = value.replacingOccurrences(of: "\n", with: " ")
+        return flat.count > limit ? String(flat.prefix(limit)) + "\u{2026}" : flat
+    }
+
+    static func isEngineDate(_ value: String) -> Bool {
+        guard !value.contains(where: { $0.isWhitespace || $0.isNewline }) else { return false }
+        return ISO8601DateFormatter().date(from: value) != nil
+    }
+
+    /// "update.deadline is not a date: '…' — no deadline is enforced" for status and
+    /// validate; nil when the value is empty or a date.
+    static func invalidDeadlineNote(_ value: String) -> String? {
+        guard !value.isEmpty, !isEngineDate(value) else { return nil }
+        return "update.deadline is not a date: '" + shown(value) + "' \u{2014} no deadline is enforced and macOS checks stop until it is fixed"
+    }
+
+    static func example(_ key: String, _ value: String) -> String {
+        "sudo push-cli config set " + key + " \"" + value + "\""
+    }
+
+    static func checkText(key: String, value: String, catalogIDs: Set<String>?) throws {
+        if dateKeys.contains(key) {
+            guard value.isEmpty || isEngineDate(value) else {
+                throw ConfigValueRejection(key: key, reason: key + " is not a date: '" + shown(value) + "'",
+                                           format: dateFormat, example: example(key, "2026-12-20T17:00:00-06:00"))
+            }
+        } else if versionKeys.contains(key) {
+            guard value.isEmpty || numericOSVersion(value) != nil else {
+                throw ConfigValueRejection(key: key, reason: key + " is not a macOS version: '" + shown(value) + "'",
+                                           format: "a numeric macOS version such as 27.3 or 27.2.1, or \"\" to clear it", example: example(key, "27.3"))
+            }
+        } else if key == "apps.approved" {
+            let known = catalogIDs ?? Set(AppCatalogStore.load().entries.map(\.id))
+            let unknown = AppUpdatePolicy.ids(value).filter { $0 != "all" && !known.contains(AppUpdatePolicy.canonicalAppID($0)) }
+            guard unknown.isEmpty else {
+                let sample = known.sorted().prefix(3).joined(separator: ",")
+                throw ConfigValueRejection(key: key, reason: "apps.approved has ids that are not in the app catalog: " + shown(unknown.joined(separator: ", ")),
+                                           format: "comma-separated app catalog ids, \"all\", or \"\" for none" + (known.isEmpty ? " (no app catalog could be loaded on this Mac)" : ""),
+                                           example: example(key, sample.isEmpty ? "all" : sample))
+            }
+        }
+    }
+
+    static func checkBool(key: String, value: String) throws {
+        guard value == "true" || value == "false" else {
+            throw ConfigValueRejection(key: key, reason: key + " requires true or false, not '" + shown(value) + "'",
+                                       format: "true or false", example: "sudo push-cli config set " + key + " true")
+        }
+    }
+
+    static func checkInteger(key: String, value: String) throws -> Int {
+        let range = integerRanges[key]
+        let format: String
+        if let range {
+            format = range.upperBound == Int.max ? "a whole number, \(range.lowerBound) or more" : "a whole number from \(range.lowerBound) to \(range.upperBound)"
+        } else { format = "a whole number" }
+        let sample = range.map { $0.upperBound == Int.max ? $0.lowerBound + 3 : min($0.upperBound, max($0.lowerBound, 7)) } ?? 7
+        guard let integer = Int(value), range.map({ $0.contains(integer) }) ?? true else {
+            throw ConfigValueRejection(key: key, reason: key + " requires " + format + ", not '" + shown(value) + "'",
+                                       format: format, example: "sudo push-cli config set " + key + " \(sample)")
+        }
+        return integer
+    }
+}

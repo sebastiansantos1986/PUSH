@@ -182,38 +182,150 @@ enum DiscoveryPolicy {
         return config
     }
 
-    /// The update.deadlineTarget to save when discovery replaces the configured target
-    /// with `newTarget`. An explicit deadline belongs to one target. It follows a newer
-    /// target only while it is still in the future and its own target was not installed
-    /// yet (or no target was configured); an expired one never applies to a newer target.
-    static func deadlineBinding(config: CLIConfig, newTarget: String, current: String, now: Date = Date()) -> String {
+    /// What a newer target inherits from the previous target's deadline.
+    struct DeadlineCarry: Equatable {
+        /// update.deadlineTarget to save (the version the explicit override belongs to).
+        var deadlineTarget: String
+        /// update.automaticDeadline to save for the new target.
+        var automaticDeadline: String
+        /// The previous target whose deadline the new target keeps; nil: a fresh window.
+        var carriedFrom: String? = nil
+        /// The deadline the new target keeps (explicit or automatic); empty: none.
+        var carriedDeadline: String = ""
+        /// The previous target was not installed and had a valid deadline: the new
+        /// target continues its deferral count instead of starting fresh.
+        var previousUnmet: Bool = false
+        /// That previous deadline had already passed.
+        var overdue: Bool = false
+    }
+
+    /// Parses a deadline the way the engine enforces it (ISO 8601 with time zone;
+    /// fractional seconds are accepted as isPastDeadline accepts them).
+    static func deadlineDate(_ text: String) -> Date? {
+        guard !text.isEmpty else { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return ISO8601DateFormatter().date(from: text) ?? fractional.date(from: text)
+    }
+
+    /// The deadline rule when discovery replaces the configured target with `newTarget`.
+    ///
+    /// - The previous target was installed, or there was no previous target or no
+    ///   valid previous deadline: the new target gets a fresh automatic window
+    ///   (`newAutomatic`). An explicit override stays bound to the target it was set
+    ///   for; without a previous target a future override applies to the first
+    ///   discovered release and an expired one does not.
+    /// - The previous target was NOT installed: the new target keeps the earlier of
+    ///   (previous effective deadline, new automatic deadline). A previous deadline
+    ///   that already passed therefore stays in force, so a late Mac stays overdue and
+    ///   enforcement now asks for the newest release. An explicit override follows the
+    ///   new target (update.deadlineTarget = newTarget); an automatic deadline is
+    ///   saved as the new target's automatic deadline.
+    static func carryDeadline(config: CLIConfig, newTarget: String, newAutomatic: String, current: String, now: Date = Date()) -> DeadlineCarry {
         let bound = config.update.deadlineTarget
-        guard !config.update.deadline.isEmpty else { return bound }
         let previous = config.update.targetVersion
-        guard config.deadlineOverrideApplies, !sameOSVersion(previous, newTarget) else { return bound }
-        let expired = ISO8601DateFormatter().date(from: config.update.deadline).map { $0 <= now } ?? true
-        let met = !previous.isEmpty && versionGTE(current, previous)
-        if !expired && !met { return newTarget }
-        return previous.isEmpty ? current : previous
+        var fresh = DeadlineCarry(deadlineTarget: bound, automaticDeadline: newAutomatic)
+        guard !sameOSVersion(previous, newTarget), !(previous == newTarget) else { return fresh }
+        let explicit = config.deadlineOverrideApplies
+        if previous.isEmpty || versionGTE(current, previous) {
+            // Met (or nothing to meet): an override stays with the target it belongs to.
+            if explicit {
+                let future = deadlineDate(config.update.deadline).map { $0 > now } ?? false
+                fresh.deadlineTarget = previous.isEmpty ? (future ? newTarget : current) : previous
+            }
+            return fresh
+        }
+        // The previous target is not installed.
+        let earlier = config.effectiveDeadline
+        guard let earlierDate = deadlineDate(earlier) else {
+            // No valid previous deadline: nothing to carry.
+            if explicit { fresh.deadlineTarget = previous }
+            return fresh
+        }
+        let overdue = earlierDate <= now
+        let newDate = deadlineDate(newAutomatic)
+        let keepEarlier = newDate.map { earlierDate <= $0 } ?? true
+        var result = fresh
+        result.previousUnmet = true
+        result.overdue = overdue
+        if explicit {
+            result.deadlineTarget = keepEarlier ? newTarget : previous
+        } else if keepEarlier {
+            // Normalized so later checks reuse it instead of generating a new window.
+            result.automaticDeadline = ISO8601DateFormatter().string(from: earlierDate)
+        }
+        if keepEarlier {
+            result.carriedFrom = previous
+            result.carriedDeadline = explicit ? config.update.deadline : result.automaticDeadline
+        }
+        return result
+    }
+
+    /// The update.deadlineTarget to save when discovery replaces the configured target
+    /// with `newTarget` (see carryDeadline). Without `newAutomatic` an explicit
+    /// override of an uninstalled target always follows the newer target.
+    static func deadlineBinding(config: CLIConfig, newTarget: String, current: String, now: Date = Date(), newAutomatic: String = "") -> String {
+        guard !config.update.deadline.isEmpty else { return config.update.deadlineTarget }
+        return carryDeadline(config: config, newTarget: newTarget, newAutomatic: newAutomatic, current: current, now: now).deadlineTarget
     }
 
     /// The configuration discovery saves for `target`: the same fields the YAML writer
-    /// updates, with the explicit deadline bound to the target it belongs to.
+    /// updates, with the deadline carried over or freshly generated (see carryDeadline).
     static func adopt(config: CLIConfig, target: String, name: String, isMajor: Bool, current: String,
-                      firstSeen: Date, now: Date = Date()) -> (config: CLIConfig, changed: Bool) {
+                      firstSeen: Date, now: Date = Date()) -> (config: CLIConfig, changed: Bool, carry: DeadlineCarry) {
         var cfg = config
         let changed = !sameOSVersion(config.update.targetVersion, target)
         var automatic = config
         automatic.update.deadline = ""
         let generated = deadline(config: automatic, target: target, isMajor: isMajor, firstSeen: firstSeen)
-        if changed { cfg.update.deadlineTarget = deadlineBinding(config: config, newTarget: target, current: current, now: now) }
+        var carry = DeadlineCarry(deadlineTarget: config.update.deadlineTarget, automaticDeadline: generated)
+        if changed {
+            carry = carryDeadline(config: config, newTarget: target, newAutomatic: generated, current: current, now: now)
+            if !config.update.deadline.isEmpty { cfg.update.deadlineTarget = carry.deadlineTarget }
+        }
         cfg.update.targetVersion = target
         cfg.update.macOSName = name
         cfg.update.releaseType = isMajor ? "major" : "minor"
-        cfg.update.automaticDeadline = generated
+        cfg.update.automaticDeadline = carry.automaticDeadline
         cfg.update.automaticDeadlineTarget = target
         if changed { cfg.update.maxDeferrals = isMajor ? config.auto.majorMaxDeferrals : config.auto.minorMaxDeferrals }
-        return (cfg, changed)
+        return (cfg, changed, carry)
+    }
+
+    /// The deferral count a newly adopted target starts with. A fresh window starts at
+    /// zero. A target that inherited an unmet previous target's deadline keeps the
+    /// count; when that deadline had already passed the budget stays exhausted.
+    static func deferralsAfterAdoption(carry: DeadlineCarry, previousCount: Int, maxDeferrals: Int) -> Int {
+        guard carry.previousUnmet else { return 0 }
+        return carry.overdue ? max(previousCount, maxDeferrals) : previousCount
+    }
+
+    /// The record status shows for a carried deadline. A chain (27.2.1 -> 27.3 -> 27.4
+    /// while still on 27.2) keeps naming the release the deadline was first set for.
+    static func carryRecord(carry: DeadlineCarry, newTarget: String, existing: CLIDeadlineCarry?) -> CLIDeadlineCarry? {
+        guard let from = carry.carriedFrom else { return nil }
+        var origin = from
+        if let earlier = existing, sameOSVersion(earlier.target, from) || earlier.target == from,
+           deadlineDate(earlier.deadline) == deadlineDate(carry.carriedDeadline) {
+            origin = earlier.origin
+        }
+        return CLIDeadlineCarry(origin: origin, target: newTarget, deadline: carry.carriedDeadline, overdue: carry.overdue)
+    }
+
+    /// The carried-deadline record that still describes this configuration, if any.
+    static func activeCarry(config: CLIConfig, state: CLIDeferralState) -> CLIDeadlineCarry? {
+        guard let carry = state.deadlineCarry, !carry.origin.isEmpty,
+              sameOSVersion(carry.target, config.update.targetVersion),
+              let carried = deadlineDate(carry.deadline), let effective = deadlineDate(config.effectiveDeadline),
+              carried == effective else { return nil }
+        return carry
+    }
+
+    /// "(carried over — 27.2.1 was not installed by its deadline)" for status and logs.
+    static func carryNote(_ carry: CLIDeadlineCarry) -> String {
+        carry.overdue
+            ? "carried over \u{2014} \(carry.origin) was not installed by its deadline"
+            : "carried over from \(carry.origin) \u{2014} it was not installed yet when \(carry.target) arrived"
     }
 
     /// Deferrals belong to one target: a different target (discovered or set by the
@@ -250,7 +362,11 @@ enum DiscoveryPolicy {
     }
 
     /// Where the effective deadline comes from, for status and discovery output.
-    static func deadlineSource(config: CLIConfig) -> String {
+    static func deadlineSource(config: CLIConfig, carry: CLIDeadlineCarry? = nil) -> String {
+        if let carry {
+            let kind = config.deadlineOverrideApplies ? "Explicit YAML override" : "Automatic deadline"
+            return kind + " of \(carry.origin), carried over because \(carry.origin) was not installed" + (carry.overdue ? " by its deadline" : " when \(carry.target) arrived")
+        }
         if config.deadlineOverrideApplies { return "Explicit YAML override" }
         if !config.update.deadline.isEmpty {
             return "Automatic, anchored to first detection (the YAML override belongs to \(config.update.deadlineTarget) and no longer applies)"

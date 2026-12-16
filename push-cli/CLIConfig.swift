@@ -295,6 +295,15 @@ struct CLILoggingConfig: Codable {
 
 // MARK: - Deferral state
 
+/// A deadline a newer target inherited because the Mac had not installed the
+/// previous target. `origin` is the release the deadline was first set for.
+struct CLIDeadlineCarry: Codable, Equatable {
+    var origin:   String = ""  // e.g. "27.2.1": the release that was not installed
+    var target:   String = ""  // the newer target that inherited the deadline
+    var deadline: String = ""  // the inherited deadline (ISO 8601)
+    var overdue:  Bool   = false  // the deadline had already passed when it was carried
+}
+
 struct CLIDeferralState: Codable {
     var deferralCount:      Int    = 0
     var nextAlertDate:      Date   = .distantPast   // legacy compat
@@ -302,6 +311,9 @@ struct CLIDeferralState: Codable {
     var nextToastDate:      Date   = .distantPast   // 1h toast schedule
     var lastSeenVersion:    String = ""
     var deferralTarget:     String? = nil  // target the deferral count belongs to
+    /// Set when discovery moved to a newer target before the Mac installed the
+    /// previous one, so the newer target kept the earlier deadline. nil in older state.
+    var deadlineCarry:      CLIDeadlineCarry? = nil
     var installStarted:     Bool   = false
     var installCompleted:   Bool   = false
     var installStartedAt: Date? = nil

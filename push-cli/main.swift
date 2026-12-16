@@ -148,6 +148,7 @@ func printHelp() {
   \u{001B}[2m# Config\u{001B}[0m
   push-cli config get update.targetVersion                    Read a config value
   sudo push-cli config set update.targetVersion 26.4.1        Set target version
+  sudo push-cli config set update.deadline "2026-12-20T17:00:00-06:00"  Explicit deadline (ISO 8601 with time zone; "" clears)
   sudo push-cli config set update.maxDeferrals 3              Set max deferrals
   sudo push-cli config set schedule.alertStartHour 8          Alert window starts at 8am
   sudo push-cli config set toast.soundName "Funk"             Set toast sound

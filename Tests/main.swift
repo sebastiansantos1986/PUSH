@@ -368,6 +368,97 @@ let rebound = CLIConfig.parse(yaml: reboundYAML)
 check(rebound.update.deadlineTarget.isEmpty && rebound.deadlineOverrideApplies && rebound.effectiveDeadline == "2027-01-08T17:00:00-06:00", "config set update.deadline binds a new override to the configured target")
 let holdYAML = try ConfigCommand.upsertingConfig("auto:\n  enabled: true\n", key: "auto.holdAtTarget", value: "true")
 check(CLIConfig.parse(yaml: holdYAML).auto.holdAtTarget, "config set accepts auto.holdAtTarget")
+// Late Macs stay overdue: a newer target inherits an unmet target's deadline.
+let lateYAML = "update:\n  targetVersion: \"27.2.1\"\n  deadline: \"2026-12-01T17:00:00-06:00\"\nauto:\n  enabled: true\n  trackLatest: true\n  minorOnly: true\n  minorDeadlineDays: 5\n  minorMaxDeferrals: 5\n"
+let lateOverride = CLIConfig.parse(yaml: lateYAML)
+let lateAdopted = DiscoveryPolicy.adopt(config: lateOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(lateAdopted.changed && lateAdopted.carry.carriedFrom == "27.2.1" && lateAdopted.carry.overdue && lateAdopted.carry.previousUnmet, "late Mac: 27.2.1 missed its explicit deadline and 27.3 inherits it")
+check(lateAdopted.config.update.deadlineTarget == "27.3" && lateAdopted.config.deadlineOverrideApplies && lateAdopted.config.effectiveDeadline == "2026-12-01T17:00:00-06:00", "late Mac: the passed override now governs 27.3")
+check(lateAdopted.config.isPastDeadline, "late Mac: still past deadline, so enforcement continues and asks for 27.3")
+let lateRewritten = CLIConfig.parse(yaml: lateAdopted.config.updatingDetectionYAML(lateYAML))
+check(lateRewritten.update.targetVersion == "27.3" && lateRewritten.effectiveDeadline == "2026-12-01T17:00:00-06:00" && lateRewritten.isPastDeadline, "the carried override round-trips through the discovery writer (push-ui and PUSH Status read the same YAML)")
+let lateRepeat = DiscoveryPolicy.adopt(config: lateRewritten, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: staleNow, now: staleNow)
+check(!lateRepeat.changed && lateRepeat.config.effectiveDeadline == "2026-12-01T17:00:00-06:00", "repeat checks keep the carried override")
+
+let lateAutoYAML = "update:\n  targetVersion: \"27.2.1\"\n  automaticDeadline: \"2026-12-10T12:00:00Z\"\n  automaticDeadlineTarget: \"27.2.1\"\nauto:\n  enabled: true\n  trackLatest: true\n  minorOnly: true\n  minorDeadlineDays: 5\n"
+let lateAuto = CLIConfig.parse(yaml: lateAutoYAML)
+let lateAutoAdopted = DiscoveryPolicy.adopt(config: lateAuto, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(lateAutoAdopted.carry.carriedFrom == "27.2.1" && lateAutoAdopted.carry.overdue && lateAutoAdopted.config.effectiveDeadline == "2026-12-10T12:00:00Z", "late Mac: 27.3 inherits 27.2.1's passed automatic deadline instead of 2026-12-19")
+check(lateAutoAdopted.config.update.automaticDeadlineTarget == "27.3" && lateAutoAdopted.config.update.deadlineTarget.isEmpty && lateAutoAdopted.config.isPastDeadline, "the carried automatic deadline is saved for 27.3 and is past")
+let lateAutoRewritten = CLIConfig.parse(yaml: lateAutoAdopted.config.updatingDetectionYAML(lateAutoYAML))
+let lateAutoRepeat = DiscoveryPolicy.adopt(config: lateAutoRewritten, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: staleNow, now: staleNow)
+check(lateAutoRewritten.effectiveDeadline == "2026-12-10T12:00:00Z" && lateAutoRepeat.config.effectiveDeadline == "2026-12-10T12:00:00Z", "repeat checks keep the carried automatic deadline instead of opening a new window")
+let lateChain = DiscoveryPolicy.adopt(config: lateAutoRewritten, target: "27.4", name: "macOS", isMajor: false, current: "27.2", firstSeen: staleNow, now: staleNow)
+check(lateChain.carry.carriedFrom == "27.3" && lateChain.config.effectiveDeadline == "2026-12-10T12:00:00Z", "a later release keeps the same carried deadline while the Mac is still behind")
+let firstCarry = DiscoveryPolicy.carryRecord(carry: lateAutoAdopted.carry, newTarget: "27.3", existing: nil)
+let chainedCarry = DiscoveryPolicy.carryRecord(carry: lateChain.carry, newTarget: "27.4", existing: firstCarry)
+check(firstCarry == CLIDeadlineCarry(origin: "27.2.1", target: "27.3", deadline: "2026-12-10T12:00:00Z", overdue: true) && chainedCarry?.origin == "27.2.1" && chainedCarry?.target == "27.4", "the carry record keeps naming the release the deadline was set for")
+
+var soonAuto = lateAuto; soonAuto.update.automaticDeadline = "2026-12-17T12:00:00Z"
+let soonAdopted = DiscoveryPolicy.adopt(config: soonAuto, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(soonAdopted.carry.carriedFrom == "27.2.1" && !soonAdopted.carry.overdue && soonAdopted.config.effectiveDeadline == "2026-12-17T12:00:00Z" && !soonAdopted.config.isPastDeadline, "unmet with a future deadline: the earlier of 2026-12-17 and 2026-12-19 applies")
+var laterAuto = lateAuto; laterAuto.update.automaticDeadline = "2027-01-30T12:00:00Z"
+let laterAdopted = DiscoveryPolicy.adopt(config: laterAuto, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(laterAdopted.carry.carriedFrom == nil && laterAdopted.carry.previousUnmet && laterAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "unmet with a later previous deadline: the earlier new automatic deadline applies")
+var laterOverride = lateOverride; laterOverride.update.deadline = "2027-01-30T17:00:00-06:00"
+let laterOverrideAdopted = DiscoveryPolicy.adopt(config: laterOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(laterOverrideAdopted.config.update.deadlineTarget == "27.2.1" && !laterOverrideAdopted.config.deadlineOverrideApplies && laterOverrideAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "unmet with a later explicit override: the earlier automatic deadline applies")
+var soonOverride = lateOverride; soonOverride.update.deadline = "2026-12-17T17:00:00-06:00"
+let soonOverrideAdopted = DiscoveryPolicy.adopt(config: soonOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(soonOverrideAdopted.config.update.deadlineTarget == "27.3" && soonOverrideAdopted.config.effectiveDeadline == "2026-12-17T17:00:00-06:00" && !soonOverrideAdopted.carry.overdue, "unmet with an earlier future override: the override follows 27.3")
+
+let metAutoAdopted = DiscoveryPolicy.adopt(config: lateAuto, target: "27.3", name: "macOS", isMajor: false, current: "27.2.1", firstSeen: found, now: staleNow)
+check(metAutoAdopted.carry.carriedFrom == nil && !metAutoAdopted.carry.previousUnmet && metAutoAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "previous target met: 27.3 gets a fresh automatic window")
+let metOverrideAdopted = DiscoveryPolicy.adopt(config: lateOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2.1", firstSeen: found, now: staleNow)
+check(metOverrideAdopted.carry.carriedFrom == nil && metOverrideAdopted.config.update.deadlineTarget == "27.2.1" && metOverrideAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "previous target met: its passed override stays with 27.2.1 and 27.3 gets a fresh window")
+var noDeadline = lateAuto; noDeadline.update.automaticDeadline = ""; noDeadline.update.automaticDeadlineTarget = ""
+let noDeadlineAdopted = DiscoveryPolicy.adopt(config: noDeadline, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(noDeadlineAdopted.carry.carriedFrom == nil && !noDeadlineAdopted.carry.previousUnmet && noDeadlineAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "no previous deadline: a fresh automatic window")
+
+check(DiscoveryPolicy.deferralsAfterAdoption(carry: lateAdopted.carry, previousCount: 2, maxDeferrals: 5) == 5 && DiscoveryPolicy.deferralsAfterAdoption(carry: lateAdopted.carry, previousCount: 6, maxDeferrals: 5) == 6, "overdue carry: deferrals stay exhausted, never reset")
+check(DiscoveryPolicy.deferralsAfterAdoption(carry: soonAdopted.carry, previousCount: 2, maxDeferrals: 5) == 2, "unmet carry with a future deadline: deferrals already used still count")
+check(DiscoveryPolicy.deferralsAfterAdoption(carry: metAutoAdopted.carry, previousCount: 4, maxDeferrals: 5) == 0, "previous target met: deferrals start fresh")
+
+var carryState = CLIDeferralState(); carryState.deadlineCarry = DiscoveryPolicy.carryRecord(carry: lateAdopted.carry, newTarget: "27.3", existing: nil)
+let shownCarry = DiscoveryPolicy.activeCarry(config: lateRewritten, state: carryState)
+check(shownCarry != nil && StatusCommand.deadlineLine(config: lateRewritten, carry: shownCarry) == "2026-12-01T17:00:00-06:00 (carried over \u{2014} 27.2.1 was not installed by its deadline)", "status names a carried-over deadline")
+check(DiscoveryPolicy.deadlineSource(config: lateRewritten, carry: shownCarry).contains("carried over because 27.2.1 was not installed by its deadline"), "status names the carried deadline source")
+var adminRedeadlined = lateRewritten; adminRedeadlined.update.deadline = "2027-01-08T17:00:00-06:00"
+check(DiscoveryPolicy.activeCarry(config: adminRedeadlined, state: carryState) == nil, "a deadline the admin set later is not described as carried over")
+let decodedCarry = try JSONDecoder().decode(CLIDeferralState.self, from: JSONEncoder().encode(carryState))
+let decodedPlain = try JSONDecoder().decode(CLIDeferralState.self, from: JSONEncoder().encode(CLIDeferralState()))
+check(decodedCarry.deadlineCarry == carryState.deadlineCarry && decodedPlain.deadlineCarry == nil, "the carry record round-trips and older state decodes without one")
+
+// config set validates typed values before writing.
+let setBase = "update:\n  targetVersion: \"27.3\"\n  deadline: \"\"\n  deadlineTarget: \"27.2.1\"\nauto:\n  enabled: true\napps:\n  enabled: false\n"
+func configSetRejection(_ key: String, _ value: String) -> ConfigValueRejection? {
+    do { _ = try ConfigCommand.upsertingConfig(setBase, key: key, value: value, catalogIDs: ["google-chrome", "firefox"]); return nil }
+    catch let rejection as ConfigValueRejection { return rejection }
+    catch { return nil }
+}
+func configSetAccepts(_ key: String, _ value: String) -> Bool {
+    (try? ConfigCommand.upsertingConfig(setBase, key: key, value: value, catalogIDs: ["google-chrome", "firefox"])) != nil
+}
+let pasted = "sudo /Library/Management/PUSH/push-cli config set update.deadline 2026-12-20T17:00:00-06:00"
+let pastedRejection = configSetRejection("update.deadline", pasted)
+check(pastedRejection != nil && pastedRejection?.guidance.joined(separator: "\n").contains("sudo push-cli config set update.deadline \"2026-12-20T17:00:00-06:00\"") == true, "config set rejects a pasted command line as update.deadline and shows an example")
+check(["2026-12-20", "2026-12-20T17:00:00", "tomorrow", "2026-12-20T17:00:00-06:00 "].allSatisfy { configSetRejection("update.deadline", $0) != nil }, "config set rejects dates without a time and time zone")
+check(configSetAccepts("update.deadline", "2026-12-20T17:00:00-06:00") && configSetAccepts("update.deadline", "2026-12-20T23:00:00Z") && configSetAccepts("update.deadline", ""), "config set accepts ISO 8601 deadlines and an empty value")
+check(configSetRejection("apps.chromeDeadline", "next week") != nil, "app deadlines are checked too")
+check(["27", "27.3 beta", "latest", "27.3;x"].allSatisfy { configSetRejection("update.targetVersion", $0) != nil } && configSetAccepts("update.targetVersion", "27.2.1") && configSetAccepts("update.targetVersion", ""), "update.targetVersion: numeric versions or empty")
+let retargetYAML = try ConfigCommand.upsertingConfig(setBase, key: "update.targetVersion", value: "27.4", catalogIDs: [])
+check(CLIConfig.parse(yaml: retargetYAML).update.targetVersion == "27.4" && CLIConfig.parse(yaml: retargetYAML).update.deadlineTarget.isEmpty, "config set update.targetVersion clears the deadline binding")
+check(configSetRejection("auto.trackLatest", "yes") != nil && configSetAccepts("auto.trackLatest", "false"), "booleans: true or false only")
+check(configSetRejection("auto.minorDeadlineDays", "0") != nil && configSetRejection("auto.minorDeadlineDays", "400") != nil && configSetRejection("auto.minorDeadlineDays", "five") != nil && configSetAccepts("auto.minorDeadlineDays", "5"), "auto.minorDeadlineDays: 1 to 365")
+check(configSetAccepts("ddm.graceDays", "0") && configSetRejection("ddm.graceDays", "366") != nil && configSetRejection("apps.latestCheckHours", "169") != nil && configSetRejection("update.maxDeferrals", "-1") != nil, "integer ranges follow the engine")
+check(configSetAccepts("apps.approved", "google-chrome,firefox") && configSetAccepts("apps.approved", "all") && configSetAccepts("apps.approved", "chrome") && configSetAccepts("apps.approved", ""), "apps.approved: catalog ids, legacy ids, all or empty")
+check(configSetRejection("apps.approved", "google-chrome,notepad") != nil, "apps.approved rejects ids outside the catalog")
+check(configSetRejection("update.noSuchKey", "x") == nil && !configSetAccepts("update.noSuchKey", "x") && configSetAccepts("ui.orgName", "Any text at all"), "unknown keys and free-text keys keep their behaviour")
+let pastedNote = ConfigValueCheck.invalidDeadlineNote(pasted) ?? ""
+check(pastedNote.hasPrefix("update.deadline is not a date: 'sudo /Library/Management/PUSH/push-cli") && pastedNote.contains("\u{2026}'") && pastedNote.contains("no deadline is enforced"), "validate and status name an unparseable update.deadline, shortened")
+check(ConfigValueCheck.invalidDeadlineNote("") == nil && ConfigValueCheck.invalidDeadlineNote("2026-12-20T17:00:00-06:00") == nil, "valid or empty deadlines are not flagged")
+var pastedConfig = CLIConfig.parse(yaml: setBase); pastedConfig.update.deadline = pasted; pastedConfig.update.deadlineTarget = ""
+check(StatusCommand.deadlineLine(config: pastedConfig, carry: nil) == pastedNote && !pastedConfig.isPastDeadline, "status shows the problem instead of the raw value as a date")
 var legacyPending = CLIDeferralState(); legacyPending.installStarted = true; legacyPending.installCompleted = true
 check(legacyPending.recoverInstallation(running:"27.0",boot:100,target:"27",active:false) != nil && !legacyPending.installStarted && legacyPending.installCompleted, "legacy contradictory completion flags recover")
 var legacyBusy = CLIDeferralState(); legacyBusy.installStarted = true
