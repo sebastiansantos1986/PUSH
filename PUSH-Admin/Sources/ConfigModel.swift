@@ -299,7 +299,24 @@ struct ConfigDocument: Codable {
             }
             lines.insert("  " + parts[1] + ": " + encoded,at:end)
         }
+        // update.deadlineTarget is written by the engine to bind an override to one target.
+        // A draft that sets a new deadline or target (or clears the binding explicitly)
+        // must not carry a binding imported from a Mac's live YAML: the engine would
+        // otherwise ignore the admin's new deadline for the target it names.
+        if bindingCleared, let header = lines.firstIndex(of:"update:") {
+            var index = header+1
+            while index < lines.count, lines[index].isEmpty || lines[index].hasPrefix(" ") || lines[index].hasPrefix("#") {
+                if lines[index].hasPrefix("  deadlineTarget:") { lines.remove(at:index) } else { index += 1 }
+            }
+        }
         return lines.joined(separator:"\n") + "\n"
+    }
+    private var bindingCleared: Bool {
+        if edits["update.deadlineTarget"] != nil { return true }
+        var imported = self; imported.edits = [:]
+        return ["update.deadline","update.targetVersion"].contains { key in
+            edits[key].map { $0 != (imported.value(key) ?? "") } ?? false
+        }
     }
     var problems: [String] {
         var errors: [String] = formatIssues

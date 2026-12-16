@@ -278,11 +278,20 @@ struct UIConfig {
         var root:           [String: Any]           = [:]
         var sections:       [String: [String: Any]] = [:]
         var currentSection: String                  = ""
+        var nestedIndent:   Int?                    = nil
 
         for line in source.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
             let indent = line.prefix(while: { $0 == " " }).count
+            // A nested block or block list ("  skipVersions:" then "    - 27.3") is not a
+            // PUSH setting. Skip it; treating it as a new top-level section silently
+            // dropped every later key of the real section (minorOnly, trackLatest, ...).
+            if let nested = nestedIndent {
+                if indent > nested || (indent == nested && trimmed.hasPrefix("- ")) { continue }
+                nestedIndent = nil
+            }
+            if indent > 0 && trimmed.hasSuffix(":") && !trimmed.contains(": ") { nestedIndent = indent; continue }
 
             if trimmed.hasSuffix(":") && !trimmed.contains(": ") {
                 currentSection = String(trimmed.dropLast())

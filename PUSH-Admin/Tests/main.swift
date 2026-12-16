@@ -875,6 +875,13 @@ check(holdAdvice.contains{$0.id=="holdAtTarget" && $0.changes["auto.holdAtTarget
 followUpDraft.chooseFixedTargetFollowUp(.keepCurrent);followUpDraft.edits["auto.minorOnly"]="false"
 let minimumAdvice=SetupAdvisor.evaluate(followUpDraft,catalogDate:Date(),catalogCached:false,mistPresent:true)
 check(minimumAdvice.contains{$0.id=="holdAtTarget" && $0.tone == .ready} && !minimumAdvice.contains{$0.id=="major"},"advisor explains a fixed minimum and does not claim it allows major upgrades")
+let liveBound=ConfigDocument.load("update:\n  targetVersion: \"27.3\"\n  deadline: \"2026-11-23T17:00:00-06:00\"\n  deadlineTarget: \"27.2.1\"\n",name:"live.yaml")
+check(CLIConfig.parse(yaml:liveBound.yaml).update.deadlineTarget=="27.2.1","an unchanged imported policy keeps the engine's deadline binding")
+var reDeadlined=liveBound;reDeadlined.edits["update.deadline"]="2027-01-08T17:00:00-06:00"
+let reDeadlinedPolicy=CLIConfig.parse(yaml:reDeadlined.yaml)
+check(reDeadlinedPolicy.update.deadlineTarget.isEmpty && reDeadlinedPolicy.deadlineOverrideApplies && reDeadlinedPolicy.effectiveDeadline=="2027-01-08T17:00:00-06:00","a new deadline in PUSH Admin applies to the configured target, not to an imported binding")
+var reTargeted=liveBound;reTargeted.edits["update.targetVersion"]="27.4"
+check(CLIConfig.parse(yaml:reTargeted.yaml).update.deadlineTarget.isEmpty,"a new target in PUSH Admin drops an imported deadline binding")
 workflow.target = .current
 let currentWorkflow=CLIConfig.parse(yaml:workflow.proposed(from:planned).yaml)
 check(currentWorkflow.auto.trackLatest && currentWorkflow.auto.minorOnly && currentWorkflow.auto.maximumMajorVersion==0,"current-generation workflows have no invented global generation cap")

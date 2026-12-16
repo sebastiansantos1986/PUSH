@@ -312,6 +312,9 @@ check(!minimum.auto.holdAtTarget && CLIConfig.parse(yaml: minimumYAML + "  holdA
 check(CLIConfig.parse(yaml: "update:\n  deadlineTarget: \"27.2.1\"\n").update.deadlineTarget == "27.2.1", "update.deadlineTarget parses")
 check(CLIConfig.parse(yaml: "auto:\n  skipVersions: [\"27.3\", '27.4.1']\n").auto.skipVersions == ["27.3", "27.4.1"]
       && CLIConfig.parse(yaml: "auto:\n  skipVersions: \"27.3, 27.4\"\n").auto.skipVersions == ["27.3", "27.4"], "auto.skipVersions parses list and comma forms")
+let blockList = CLIConfig.parse(yaml: "auto:\n  trackLatest: true\n  skipVersions:\n    - 27.3\n  - '27.4'\n  minorOnly: true\n  maximumMajorVersion: 27\nupdate:\n  targetVersion: \"27.2\"\n")
+check(blockList.auto.trackLatest && blockList.auto.minorOnly && blockList.auto.maximumMajorVersion == 27 && blockList.update.targetVersion == "27.2", "a block list never drops the later keys of its section (minorOnly stays true)")
+check(CLIConfig.parse(yaml: "jamf:\n  laps:\n    url: \"https://nested.example\"\n  url: \"https://jamf.example\"\n").jamf.url == "https://jamf.example", "nested blocks are skipped, never merged into their parent section")
 check(DiscoveryPolicy.targetMode(config: minimum, current: "27.1") == .fixedTarget("27.2.1"), "target not reached: prompt for the fixed target")
 check(minimum.effectiveDeadline == "2026-11-23T17:00:00-06:00" && minimum.deadlineOverrideApplies, "target not reached: its fixed deadline applies")
 check(DiscoveryPolicy.targetMode(config: minimum, current: "27.2.1") == .continuing(target: "27.2.1", major: 27), "target reached: discovery continues within the major")
