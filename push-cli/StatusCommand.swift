@@ -19,11 +19,12 @@ struct StatusCommand {
 
     /// The "Deadline:" value. An unparseable update.deadline is named next to the
     /// automatic deadline that applies instead; a carried deadline says where it came from.
-    static func deadlineLine(config: CLIConfig, carry: CLIDeadlineCarry?) -> String {
+    static func deadlineLine(config: CLIConfig, carry: CLIDeadlineCarry?, extended: CLIDeadlineCarry? = nil) -> String {
         if let invalid = ConfigValueCheck.invalidDeadlineNote(config.update.deadline) {
             return (config.effectiveDeadline.isEmpty ? "(none yet)" : config.effectiveDeadline) + " \u{2014} " + invalid
         }
         guard !config.effectiveDeadline.isEmpty else { return "(none)" }
+        if carry == nil, let extended { return config.effectiveDeadline + " (" + DiscoveryPolicy.extensionNote(extended) + ")" }
         guard let carry else { return config.effectiveDeadline }
         return config.effectiveDeadline + " (" + DiscoveryPolicy.carryNote(carry) + ")"
     }
@@ -47,6 +48,10 @@ struct StatusCommand {
         cliSection("Deferrals")
         cliDivider()
         cliInfo("Used:",              "\(state.deferralCount) / \(maxDef)")
+        let extended = config.flatMap { DiscoveryPolicy.activeExtension(config: $0, state: state) }
+        if let extended {
+            cliInfo("Deferrals restored:", "Yes \u{2014} IT set a later deadline " + (extended.extendedTo ?? "") + " after " + extended.origin + "'s carried deadline had passed")
+        }
         cliInfo("Last seen target:",  state.lastSeenVersion.isEmpty ? "(none)" : state.lastSeenVersion)
         if let counted = state.deferralTarget, !target.isEmpty, !sameOSVersion(counted, target) {
             cliInfo("Deferrals counted for:", counted + " (a new target starts with a fresh count)")
@@ -78,7 +83,7 @@ struct StatusCommand {
             if let error = state.lastDiscoveryError, !error.isEmpty { cliInfo("Discovery issue:", error) }
             if let recovery = state.lastRecoveryMessage { cliInfo("State recovery:", recovery) }
             cliInfo("Release type:",    c.update.releaseType)
-            cliInfo("Deadline:",        StatusCommand.deadlineLine(config: c, carry: carried))
+            cliInfo("Deadline:",        StatusCommand.deadlineLine(config: c, carry: carried, extended: extended))
             cliInfo("Past deadline:",   c.isPastDeadline ? (compliant ? "Yes, but this Mac already runs the target (nothing to enforce)" : "\u{001B}[31mYES\u{001B}[0m") : "No")
             if invalidDeadline != nil { cliInfo("Fix:", ConfigValueCheck.deadlineExample) }
             cliInfo("Toast interval:",  "\(formatInterval(Int(c.toastIntervalSeconds))) (every \(c.update.toastIntervalSeconds)s)")

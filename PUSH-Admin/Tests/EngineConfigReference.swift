@@ -302,6 +302,9 @@ struct CLIDeadlineCarry: Codable, Equatable {
     var target:   String = ""  // the newer target that inherited the deadline
     var deadline: String = ""  // the inherited deadline (ISO 8601)
     var overdue:  Bool   = false  // the deadline had already passed when it was carried
+    /// A later update.deadline IT set for `target` after the carried deadline had passed;
+    /// it restored the deferral budget once (overdue is then false). nil in older state.
+    var extendedTo: String? = nil
 }
 
 struct CLIDeferralState: Codable {

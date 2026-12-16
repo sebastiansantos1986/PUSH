@@ -236,11 +236,37 @@ struct ConfigCommand {
             let loggedValue = isSensitiveConfigKey(key) ? redactedValue(value) : value
             cliSuccess("Set \(key) = \(loggedValue)")
             cliInfo("Previous config backup:",backup.path)
+            if key == "update.deadline" && cfgPath == managedBase + "/config.yaml" { restoreLateMacDeferrals() }
         } catch let rejection as ConfigValueRejection {
             cliError("Configuration was not updated: " + rejection.reason)
             for line in rejection.guidance { cliPrint("  " + line) }
             exit(1)
         } catch { cliError("Configuration was not updated: \(error.localizedDescription)"); exit(1) }
+    }
+
+    /// IT extended a late Mac with `config set update.deadline <future date>`: restore
+    /// the deferral budget now (see DiscoveryPolicy.lateMacExtension). Auto-check does
+    /// the same on its next run, so a busy check only delays it.
+    private func restoreLateMacDeferrals() {
+        guard let config = try? loadConfig(), let state = try? loadStateForAction() else { return }
+        let current = currentMacOSVersion()
+        guard DiscoveryPolicy.lateMacExtension(config: config, state: state, current: current) != nil else { return }
+        let lock = open(managedBase + "/auto-check.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+            if lock >= 0 { close(lock) }
+            cliPrint("A PUSH check is running; the deferrals are restored at the next auto-check.")
+            return
+        }
+        defer { flock(lock, LOCK_UN); close(lock) }
+        guard let locked = try? loadStateForAction(),
+              let restored = DiscoveryPolicy.restoringDeferrals(state: locked, config: config, current: current),
+              let record = restored.deadlineCarry else { return }
+        do {
+            try saveState(restored)
+            let message = DiscoveryPolicy.extensionMessage(record, maxDeferrals: config.update.maxDeferrals)
+            cliLog("[Config] " + message)
+            cliSuccess(message)
+        } catch { cliWarning("The deferrals could not be restored now; the next auto-check retries.") }
     }
 
     /// A missing supported field is an upsert, including in an older installed YAML.

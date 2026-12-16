@@ -429,6 +429,57 @@ let decodedCarry = try JSONDecoder().decode(CLIDeferralState.self, from: JSONEnc
 let decodedPlain = try JSONDecoder().decode(CLIDeferralState.self, from: JSONEncoder().encode(CLIDeferralState()))
 check(decodedCarry.deadlineCarry == carryState.deadlineCarry && decodedPlain.deadlineCarry == nil, "the carry record round-trips and older state decodes without one")
 
+// Extending a late Mac: a later update.deadline restores the deferral budget once.
+var exhaustedState = carryState; exhaustedState.deferralCount = 5; exhaustedState.deferralTarget = "27.3"
+let extendedYAML = try ConfigCommand.upsertingConfig(lateAdopted.config.updatingDetectionYAML(lateYAML), key: "update.deadline", value: "2027-01-08T17:00:00-06:00")
+let extendedConfig = CLIConfig.parse(yaml: extendedYAML)
+let extendedState = DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: extendedConfig, current: "27.2", now: staleNow)
+check(extendedState?.deferralCount == 0 && extendedState?.deferralTarget == "27.3", "late Mac extended by IT: the deferral count restarts at zero for 27.3")
+check(extendedState?.deadlineCarry?.overdue == false && extendedState?.deadlineCarry?.extendedTo == "2027-01-08T17:00:00-06:00" && extendedState?.deadlineCarry?.origin == "27.2.1", "late Mac extended by IT: the carry is no longer overdue and records the new deadline")
+check(extendedState.map { DiscoveryPolicy.restoringDeferrals(state: $0, config: extendedConfig, current: "27.2", now: staleNow) == nil } ?? false, "an unchanged redeploy after the extension does not reset deferrals again")
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: lateRewritten, current: "27.2", now: staleNow) == nil, "the carried (passed) deadline redeployed unchanged restores nothing")
+var pastExtension = extendedConfig; pastExtension.update.deadline = "2026-12-10T17:00:00-06:00"
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: pastExtension, current: "27.2", now: staleNow) == nil, "a new deadline that already passed restores nothing")
+var invalidExtension = extendedConfig; invalidExtension.update.deadline = "2027-01-08"
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: invalidExtension, current: "27.2", now: staleNow) == nil, "an unparseable deadline restores nothing")
+var otherBinding = extendedConfig; otherBinding.update.deadlineTarget = "27.2.1"
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: otherBinding, current: "27.2", now: staleNow) == nil, "a deadline bound to another target restores nothing")
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: extendedConfig, current: "27.3", now: staleNow) == nil, "an installed target restores nothing")
+var notOverdueState = exhaustedState; notOverdueState.deadlineCarry = DiscoveryPolicy.carryRecord(carry: soonAdopted.carry, newTarget: "27.3", existing: nil)
+var plainState = exhaustedState; plainState.deadlineCarry = nil
+check(DiscoveryPolicy.restoringDeferrals(state: notOverdueState, config: extendedConfig, current: "27.2", now: staleNow) == nil && DiscoveryPolicy.restoringDeferrals(state: plainState, config: extendedConfig, current: "27.2", now: staleNow) == nil, "Macs that were not carry-exhausted keep the normal deferral rules")
+var otherTargetState = exhaustedState; otherTargetState.deadlineCarry?.target = "27.4"
+check(DiscoveryPolicy.restoringDeferrals(state: otherTargetState, config: extendedConfig, current: "27.2", now: staleNow) == nil, "a carry recorded for another target restores nothing")
+let redeployYAML = "update:\n  targetVersion: \"\"\n  deadline: \"2027-01-08T17:00:00-06:00\"\nauto:\n  enabled: true\n  trackLatest: true\n  minorOnly: true\n  minorDeadlineDays: 5\n  minorMaxDeferrals: 5\n"
+let redeployAdopted = DiscoveryPolicy.adopt(config: CLIConfig.parse(yaml: redeployYAML), target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(DiscoveryPolicy.restoringDeferrals(state: exhaustedState, config: redeployAdopted.config, current: "27.2", now: staleNow)?.deferralCount == 0, "a redeployed YAML with a new future deadline restores the budget once discovery adopts 27.3 again")
+if let extendedState {
+    let shownExtension = DiscoveryPolicy.activeExtension(config: extendedConfig, state: extendedState)
+    check(shownExtension != nil && DiscoveryPolicy.activeCarry(config: extendedConfig, state: extendedState) == nil, "status describes the extension, not a carried deadline")
+    check(StatusCommand.deadlineLine(config: extendedConfig, carry: nil, extended: shownExtension) == "2027-01-08T17:00:00-06:00 (extended by IT \u{2014} 27.2.1 missed its deadline 2026-12-01T17:00:00-06:00; deferrals restored for 27.3)", "status names the extension next to the deadline")
+    check(DiscoveryPolicy.activeExtension(config: pastExtension, state: extendedState) == nil, "a later deadline change is no longer described as the extension")
+    check(shownExtension.map { DiscoveryPolicy.extensionMessage($0, maxDeferrals: 5).contains("deferrals restored (0 of 5 used)") } ?? false, "the log line names the restored budget")
+    let decodedExtension = try JSONDecoder().decode(CLIDeferralState.self, from: JSONEncoder().encode(extendedState))
+    check(decodedExtension.deadlineCarry == extendedState.deadlineCarry, "the extension round-trips through state.json")
+}
+let olderCarryJSON = Data("{\"origin\":\"27.2.1\",\"target\":\"27.3\",\"deadline\":\"2026-12-01T17:00:00-06:00\",\"overdue\":true}".utf8)
+let olderCarry = try JSONDecoder().decode(CLIDeadlineCarry.self, from: olderCarryJSON)
+check(olderCarry.overdue && olderCarry.extendedTo == nil, "a carry record saved before extensions existed still decodes")
+
+// The carry-over applies only on a move to a NEWER target.
+let droppedMajorYAML = "update:\n  targetVersion: \"28.0\"\n  automaticDeadline: \"2026-12-10T12:00:00Z\"\n  automaticDeadlineTarget: \"28.0\"\nauto:\n  enabled: true\n  trackLatest: true\n  minorOnly: true\n  minorDeadlineDays: 5\n  minorMaxDeferrals: 5\n"
+let droppedMajor = DiscoveryPolicy.adopt(config: CLIConfig.parse(yaml: droppedMajorYAML), target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(droppedMajor.changed && droppedMajor.carry.carriedFrom == nil && !droppedMajor.carry.previousUnmet && !droppedMajor.carry.overdue, "a lower target (28.0 dropped to 27.3) carries nothing")
+check(droppedMajor.config.effectiveDeadline == "2026-12-19T12:00:00Z" && !droppedMajor.config.isPastDeadline, "a lower target gets a fresh automatic window")
+check(DiscoveryPolicy.deferralsAfterAdoption(carry: droppedMajor.carry, previousCount: 5, maxDeferrals: 5) == 0 && DiscoveryPolicy.carryRecord(carry: droppedMajor.carry, newTarget: "27.3", existing: nil) == nil, "a lower target starts with fresh deferrals and no carry record")
+var droppedOverride = CLIConfig.parse(yaml: droppedMajorYAML); droppedOverride.update.deadline = "2026-12-01T17:00:00-06:00"
+let droppedOverrideAdopted = DiscoveryPolicy.adopt(config: droppedOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(droppedOverrideAdopted.config.update.deadlineTarget == "28.0" && !droppedOverrideAdopted.config.deadlineOverrideApplies && droppedOverrideAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "a lower target: the passed override stays bound to 28.0")
+let pulledRelease = DiscoveryPolicy.adopt(config: lateAutoRewritten, target: "27.2.1", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(pulledRelease.carry.carriedFrom == nil && !pulledRelease.carry.previousUnmet, "a lower release within the major carries nothing either")
+check(DiscoveryPolicy.carryDeadline(config: lateAuto, newTarget: "27.2.1", newAutomatic: "2026-12-19T12:00:00Z", current: "27.2", now: staleNow).carriedFrom == nil, "the same target carries nothing")
+check(lateChain.carry.carriedFrom == "27.3" && lateAutoAdopted.carry.carriedFrom == "27.2.1", "a newer target still carries the late deadline")
+
 // config set validates typed values before writing.
 let setBase = "update:\n  targetVersion: \"27.3\"\n  deadline: \"\"\n  deadlineTarget: \"27.2.1\"\nauto:\n  enabled: true\napps:\n  enabled: false\n"
 func configSetRejection(_ key: String, _ value: String) -> ConfigValueRejection? {

@@ -117,6 +117,19 @@ struct AutoCheckCommand {
             if let request=UserRequests.take(config:config){UserRequests.result(request,"Installation awaits reboot verification. No duplicate update was started.")}
             cliPrint("An installation is awaiting reboot verification; no duplicate installation or new target will be scheduled."); return
         }
+        // IT extended a late Mac: a new future update.deadline (config set or a redeployed
+        // YAML) for a target whose carried deadline had passed restores the deferral
+        // budget once. An unchanged redeploy or a past date changes nothing.
+        if let known = try? loadStateForAction(),
+           let restored = DiscoveryPolicy.restoringDeferrals(state: known, config: config, current: current),
+           let record = restored.deadlineCarry {
+            do {
+                try saveState(restored)
+                let message = DiscoveryPolicy.extensionMessage(record, maxDeferrals: config.update.maxDeferrals)
+                cliLog("[AutoCheck] " + message)
+                cliPrint(message)
+            } catch { cliError("Could not save the restored deferrals; the next check retries.") }
+        }
         if config.ddm.enabled, !checkOnly, let version = detectDDMVersion(config: config) {
             NotificationHistory.record(state:"macOS",outcome:"delayed",reason:"Apple DDM manages the update; PUSH stepped aside")
             if let request=UserRequests.take(config:config){UserRequests.result(request,"MDM manages this update. PUSH did not start a competing workflow.")}
@@ -198,6 +211,17 @@ struct AutoCheckCommand {
         do { try cfg.updatingDetectionYAML(original).write(toFile: cfgPath, atomically: true, encoding: .utf8) }
         catch { cliError("Could not save detected update; no action started."); return }
         var known = loadState()
+        // IT extended a late Mac in a redeployed YAML that also replaced the saved target
+        // (the check in run() saw the pre-discovery target): compare the adopted
+        // configuration with the carry record discovery is about to replace.
+        let extended = DiscoveryPolicy.restoringDeferrals(state: known, config: cfg, current: current)
+        if let extended, let record = extended.deadlineCarry {
+            known = extended
+            do { try saveState(known) } catch { cliError("Could not save the restored deferrals; no action started."); return }
+            let message = DiscoveryPolicy.extensionMessage(record, maxDeferrals: cfg.update.maxDeferrals)
+            cliLog("[AutoCheck] " + message)
+            cliPrint(message)
+        }
         // Deferrals belong to one target: a different target (discovered here or set by
         // the admin) starts with a fresh count. The same target rediscovered after a
         // configuration redeploy keeps its count. Older state without a record resets
@@ -207,7 +231,7 @@ struct AutoCheckCommand {
             known.deferralTarget = best.version
             try? saveState(known)
         }
-        if changed {
+        if changed && extended == nil {
             known.deadlineCarry = DiscoveryPolicy.carryRecord(carry: carry, newTarget: best.version, existing: known.deadlineCarry)
             if !freshTarget {
                 do { try saveState(known) } catch { cliError("Could not save discovery state; no action started."); return }

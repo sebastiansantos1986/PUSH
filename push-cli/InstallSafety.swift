@@ -214,6 +214,10 @@ enum DiscoveryPolicy {
     ///   (`newAutomatic`). An explicit override stays bound to the target it was set
     ///   for; without a previous target a future override applies to the first
     ///   discovered release and an expired one does not.
+    /// - The new target is not newer than the previous target (the admin dropped a
+    ///   major requirement, e.g. 28.0 -> 27.3, or a release was pulled): nothing is
+    ///   carried. The override stays bound to the previous target and the new target
+    ///   gets its own automatic window; deferrals follow the normal rules.
     /// - The previous target was NOT installed: the new target keeps the earlier of
     ///   (previous effective deadline, new automatic deadline). A previous deadline
     ///   that already passed therefore stays in force, so a late Mac stays overdue and
@@ -226,6 +230,11 @@ enum DiscoveryPolicy {
         var fresh = DeadlineCarry(deadlineTarget: bound, automaticDeadline: newAutomatic)
         guard !sameOSVersion(previous, newTarget), !(previous == newTarget) else { return fresh }
         let explicit = config.deadlineOverrideApplies
+        // The late-Mac carry-over applies only on a move to a NEWER target.
+        if !previous.isEmpty, versionGTE(previous, newTarget) {
+            if explicit { fresh.deadlineTarget = previous }
+            return fresh
+        }
         if previous.isEmpty || versionGTE(current, previous) {
             // Met (or nothing to meet): an override stays with the target it belongs to.
             if explicit {
@@ -318,6 +327,57 @@ enum DiscoveryPolicy {
               let carried = deadlineDate(carry.deadline), let effective = deadlineDate(config.effectiveDeadline),
               carried == effective else { return nil }
         return carry
+    }
+
+    /// IT extended a late Mac: the configured target inherited an overdue deadline (so
+    /// its deferrals were used up), and update.deadline is now a valid date in the
+    /// future that applies to that target and differs from the carried deadline, while
+    /// the target is still not installed. Returns the updated carry record (no longer
+    /// overdue, `extendedTo` set); nil in every other case, where the normal deferral
+    /// rules apply (an unchanged redeploy, a past date, a Mac that was not overdue).
+    static func lateMacExtension(config: CLIConfig, state: CLIDeferralState, current: String, now: Date = Date()) -> CLIDeadlineCarry? {
+        let target = config.update.targetVersion
+        guard let carry = state.deadlineCarry, carry.overdue, !target.isEmpty,
+              sameOSVersion(carry.target, target) || carry.target == target,
+              !versionGTE(current, target), config.deadlineOverrideApplies,
+              let extended = deadlineDate(config.update.deadline), extended > now,
+              deadlineDate(carry.deadline) != extended else { return nil }
+        var restored = carry
+        restored.overdue = false
+        restored.extendedTo = config.update.deadline
+        return restored
+    }
+
+    /// The state after IT extended a late Mac (see lateMacExtension): the deferral
+    /// count restarts at zero for the configured target. nil when nothing changes.
+    static func restoringDeferrals(state: CLIDeferralState, config: CLIConfig, current: String, now: Date = Date()) -> CLIDeferralState? {
+        guard let restored = lateMacExtension(config: config, state: state, current: current, now: now) else { return nil }
+        var updated = state
+        updated.deadlineCarry = restored
+        updated.deferralCount = 0
+        updated.deferralTarget = config.update.targetVersion
+        return updated
+    }
+
+    /// The extension record that still describes this configuration, for status.
+    static func activeExtension(config: CLIConfig, state: CLIDeferralState) -> CLIDeadlineCarry? {
+        guard let carry = state.deadlineCarry, let extended = carry.extendedTo,
+              sameOSVersion(carry.target, config.update.targetVersion) || carry.target == config.update.targetVersion,
+              config.deadlineOverrideApplies,
+              let saved = deadlineDate(extended), let applied = deadlineDate(config.update.deadline),
+              saved == applied else { return nil }
+        return carry
+    }
+
+    /// "(extended by IT — 27.2.1 missed its deadline; deferrals restored)" for status.
+    static func extensionNote(_ carry: CLIDeadlineCarry) -> String {
+        "extended by IT \u{2014} \(carry.origin) missed its deadline \(carry.deadline); deferrals restored for \(carry.target)"
+    }
+
+    /// One line for logs and command output when the deferral budget is restored.
+    static func extensionMessage(_ carry: CLIDeadlineCarry, maxDeferrals: Int) -> String {
+        "IT set a later deadline \(carry.extendedTo ?? "") for macOS \(carry.target): deferrals restored (0 of \(maxDeferrals) used). "
+            + "The deadline carried over from \(carry.origin) (\(carry.deadline)) had passed and its deferrals were used up."
     }
 
     /// "(carried over — 27.2.1 was not installed by its deadline)" for status and logs.
