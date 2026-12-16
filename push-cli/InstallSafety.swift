@@ -240,8 +240,8 @@ enum DiscoveryPolicy {
         case .fixedTarget(let target):
             let major = numericOSVersion(target)?.first ?? currentMajor
             return config.auto.holdAtTarget
-                ? "Fixed target \(target) not installed yet; then holding at \(target) (holdAtTarget)"
-                : "Fixed target \(target) not installed yet; then keeping current within macOS \(major)"
+                ? "Target \(target) not installed yet; then holding at \(target) (holdAtTarget)"
+                : "Target \(target) not installed yet; then keeping current within macOS \(major)"
         case .holding(let target):
             return "Holding at \(target) (holdAtTarget)"
         case .continuing(let target, let major):

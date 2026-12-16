@@ -358,7 +358,7 @@ var minimumMajor = minimum; minimumMajor.auto.enforceMinimumMajorVersion = 28
 check(DiscoveryPolicy.targetMode(config: minimumMajor, current: "27.2.1") == .discover, "minimum-major enforcement keeps its existing exception")
 check(DiscoveryPolicy.describe(config: minimum, current: "27.2.1") == "Fixed target 27.2.1 reached \u{2192} keeping current within macOS 27", "status names the continued policy")
 check(DiscoveryPolicy.describe(config: holding, current: "27.2.1") == "Holding at 27.2.1 (holdAtTarget)", "status names the hold policy")
-check(DiscoveryPolicy.describe(config: minimum, current: "27.1").hasPrefix("Fixed target 27.2.1 not installed yet"), "status names a pending fixed target")
+check(DiscoveryPolicy.describe(config: minimum, current: "27.1").hasPrefix("Target 27.2.1 not installed yet"), "status names a pending fixed target")
 check(DiscoveryPolicy.deadlineSource(config: adopted.config).contains("belongs to 27.2.1"), "status explains why the override no longer applies")
 let reboundYAML = try ConfigCommand.upsertingConfig("update:\n  targetVersion: \"27.3\"\n  deadline: \"2026-11-23T17:00:00-06:00\"\n  deadlineTarget: \"27.2.1\"\n", key: "update.deadline", value: "2027-01-08T17:00:00-06:00")
 let rebound = CLIConfig.parse(yaml: reboundYAML)
