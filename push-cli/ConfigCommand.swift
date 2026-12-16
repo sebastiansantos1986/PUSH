@@ -185,7 +185,12 @@ struct ConfigCommand {
 
     // MARK: - Set
 
-    private func setKey(_ args: [String]) {
+    private func setKey(_ rawArgs: [String]) {
+        // `--config <path>` chooses the file (see resolvedConfigPath); it is not part of the key or value.
+        var args = rawArgs
+        if let index = args.firstIndex(of: "--config") {
+            args.removeSubrange(index ..< min(index + 2, args.count))
+        }
         guard args.count >= 2 else {
             cliError("Usage: push-cli config set <key> <value>")
             exit(1)
