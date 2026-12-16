@@ -475,8 +475,33 @@ check(DiscoveryPolicy.deferralsAfterAdoption(carry: droppedMajor.carry, previous
 var droppedOverride = CLIConfig.parse(yaml: droppedMajorYAML); droppedOverride.update.deadline = "2026-12-01T17:00:00-06:00"
 let droppedOverrideAdopted = DiscoveryPolicy.adopt(config: droppedOverride, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
 check(droppedOverrideAdopted.config.update.deadlineTarget == "28.0" && !droppedOverrideAdopted.config.deadlineOverrideApplies && droppedOverrideAdopted.config.effectiveDeadline == "2026-12-19T12:00:00Z", "a lower target: the passed override stays bound to 28.0")
+// A lower target the policy still allows is a pulled release or a catalog flip-flop
+// (discovery, not IT, changed the target): a late Mac keeps its deadline and deferrals.
 let pulledRelease = DiscoveryPolicy.adopt(config: lateAutoRewritten, target: "27.2.1", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
-check(pulledRelease.carry.carriedFrom == nil && !pulledRelease.carry.previousUnmet, "a lower release within the major carries nothing either")
+check(pulledRelease.carry.carriedFrom == "27.3" && pulledRelease.carry.overdue && pulledRelease.config.effectiveDeadline == "2026-12-10T12:00:00Z", "a pulled release (27.3 -> 27.2.1) keeps the late deadline")
+let flipUp = CLIConfig.parse(yaml: lateChain.config.updatingDetectionYAML(lateAutoAdopted.config.updatingDetectionYAML(lateAutoYAML)))
+let flipDown = DiscoveryPolicy.adopt(config: flipUp, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(flipUp.update.targetVersion == "27.4" && flipDown.changed && flipDown.carry.carriedFrom == "27.4" && flipDown.carry.overdue && flipDown.carry.previousUnmet, "flip-flop 27.4 -> 27.3: the late Mac stays overdue")
+check(flipDown.config.effectiveDeadline == "2026-12-10T12:00:00Z" && flipDown.config.isPastDeadline, "flip-flop 27.4 -> 27.3: no later deadline")
+check(DiscoveryPolicy.deferralsAfterAdoption(carry: flipDown.carry, previousCount: 5, maxDeferrals: 5) == 5 && DiscoveryPolicy.deferralsAfterAdoption(carry: flipDown.carry, previousCount: 2, maxDeferrals: 5) == 5, "flip-flop 27.4 -> 27.3: no fresh deferrals")
+let flipUpRecord = DiscoveryPolicy.carryRecord(carry: lateChain.carry, newTarget: "27.4", existing: firstCarry)
+let flipDownRecord = DiscoveryPolicy.carryRecord(carry: flipDown.carry, newTarget: "27.3", existing: flipUpRecord)
+check(flipDownRecord?.origin == "27.2.1" && flipDownRecord?.target == "27.3" && flipDownRecord?.overdue == true, "flip-flop 27.4 -> 27.3: the carry record keeps the original release")
+let flipAgain = DiscoveryPolicy.adopt(config: CLIConfig.parse(yaml: flipDown.config.updatingDetectionYAML(lateAutoYAML)), target: "27.4", name: "macOS", isMajor: false, current: "27.2", firstSeen: staleNow, now: staleNow)
+check(flipAgain.carry.overdue && flipAgain.config.effectiveDeadline == "2026-12-10T12:00:00Z" && DiscoveryPolicy.deferralsAfterAdoption(carry: flipAgain.carry, previousCount: 5, maxDeferrals: 5) == 5, "flip-flop 27.3 -> 27.4 again: still overdue, deferrals still used")
+var flipState = CLIDeferralState(); flipState.deferralCount = 5; flipState.deferralTarget = "27.3"; flipState.deadlineCarry = flipDownRecord
+check(DiscoveryPolicy.restoringDeferrals(state: flipState, config: flipDown.config, current: "27.2", now: staleNow) == nil, "flip-flop alone never restores deferrals")
+let flipOverrideUp = DiscoveryPolicy.adopt(config: lateRewritten, target: "27.4", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+let flipOverrideDown = DiscoveryPolicy.adopt(config: flipOverrideUp.config, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(flipOverrideUp.config.update.targetVersion == "27.4" && flipOverrideDown.carry.overdue && flipOverrideDown.config.deadlineOverrideApplies && flipOverrideDown.config.effectiveDeadline == "2026-12-01T17:00:00-06:00", "flip-flop with an explicit override: the passed override follows 27.3 back")
+// The admin excluding the previous target is an intentional change: a fresh window.
+var skippedUp = flipUp; skippedUp.auto.skipVersions = ["27.4"]
+let skippedDown = DiscoveryPolicy.adopt(config: skippedUp, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(skippedDown.carry.carriedFrom == nil && !skippedDown.carry.previousUnmet && skippedDown.config.effectiveDeadline == "2026-12-19T12:00:00Z" && DiscoveryPolicy.deferralsAfterAdoption(carry: skippedDown.carry, previousCount: 5, maxDeferrals: 5) == 0, "the admin skipping 27.4 gives 27.3 a fresh window")
+var ceilingDropped = CLIConfig.parse(yaml: droppedMajorYAML); ceilingDropped.auto.minorOnly = false; ceilingDropped.auto.maximumMajorVersion = 27
+check(!DiscoveryPolicy.adopt(config: ceilingDropped, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow).carry.previousUnmet, "the admin lowering maximumMajorVersion below 28 gives 27.3 a fresh window")
+var stillAllowed = CLIConfig.parse(yaml: droppedMajorYAML); stillAllowed.auto.minorOnly = false
+check(DiscoveryPolicy.adopt(config: stillAllowed, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow).carry.overdue, "28.0 withdrawn while the policy still allows it: the late Mac stays overdue")
 check(DiscoveryPolicy.carryDeadline(config: lateAuto, newTarget: "27.2.1", newAutomatic: "2026-12-19T12:00:00Z", current: "27.2", now: staleNow).carriedFrom == nil, "the same target carries nothing")
 check(lateChain.carry.carriedFrom == "27.3" && lateAutoAdopted.carry.carriedFrom == "27.2.1", "a newer target still carries the late deadline")
 

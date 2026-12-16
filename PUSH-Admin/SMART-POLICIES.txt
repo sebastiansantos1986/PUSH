@@ -52,11 +52,14 @@ Late Macs stay overdue:
   newest release. Deferrals already used still count; a Mac past its deadline keeps
   its deferral budget exhausted. push-cli status shows, for example,
   "Deadline: 2026-12-22T23:49:29Z (carried over - 27.2.1 was not installed by its deadline)".
-  The carry-over applies only when the new target is NEWER than the previous one.
-  A lower target (the admin dropped a 28.0 requirement and discovery now picks 27.3,
-  or a release was pulled) is a fresh target: the override stays with the previous
-  target, the new target gets its own automatic window (anchored to its first
-  detection) and deferrals follow the normal rules.
+  A lower target is a fresh target only when the admin's policy now excludes the
+  previous target (for example a 28.0 requirement dropped with minorOnly or
+  maximumMajorVersion, or the release added to skipVersions): the override stays
+  with the previous target, the new target gets its own automatic window (anchored
+  to its first detection) and deferrals start fresh. A lower target the policy still
+  allows (a pulled release, or the catalog flipping 27.4 -> 27.3 -> 27.4) keeps the
+  late Mac's deadline and used deferrals; it never gains a later deadline or fresh
+  deferrals without IT action.
 
 Extend a late Mac:
   Set a later deadline, for example

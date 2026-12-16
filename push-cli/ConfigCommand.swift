@@ -12,6 +12,7 @@
 
 import Foundation
 import CoreFoundation
+import Darwin
 
 struct ConfigCommand {
     let args: [String]
@@ -258,12 +259,14 @@ struct ConfigCommand {
             return
         }
         defer { flock(lock, LOCK_UN); close(lock) }
-        guard let locked = try? loadStateForAction(),
-              let restored = DiscoveryPolicy.restoringDeferrals(state: locked, config: config, current: current),
+        // Re-read both under the lock: an auto-check that just finished may have
+        // adopted another target or saved new state.
+        guard let live = try? loadConfig(), let locked = try? loadStateForAction(),
+              let restored = DiscoveryPolicy.restoringDeferrals(state: locked, config: live, current: current),
               let record = restored.deadlineCarry else { return }
         do {
             try saveState(restored)
-            let message = DiscoveryPolicy.extensionMessage(record, maxDeferrals: config.update.maxDeferrals)
+            let message = DiscoveryPolicy.extensionMessage(record, maxDeferrals: live.update.maxDeferrals)
             cliLog("[Config] " + message)
             cliSuccess(message)
         } catch { cliWarning("The deferrals could not be restored now; the next auto-check retries.") }

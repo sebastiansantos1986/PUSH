@@ -214,10 +214,17 @@ enum DiscoveryPolicy {
     ///   (`newAutomatic`). An explicit override stays bound to the target it was set
     ///   for; without a previous target a future override applies to the first
     ///   discovered release and an expired one does not.
-    /// - The new target is not newer than the previous target (the admin dropped a
-    ///   major requirement, e.g. 28.0 -> 27.3, or a release was pulled): nothing is
-    ///   carried. The override stays bound to the previous target and the new target
-    ///   gets its own automatic window; deferrals follow the normal rules.
+    /// - The new target is older than the previous target AND the admin's policy now
+    ///   excludes the previous target (e.g. a 28.0 requirement dropped to 27.3 with
+    ///   minorOnly or maximumMajorVersion, or the release added to skipVersions):
+    ///   nothing is carried. The override stays bound to the previous target and the
+    ///   new target gets its own automatic window; deferrals start fresh.
+    /// - The new target is older but the policy still allows the previous target (it
+    ///   left the catalog: a pulled release or a catalog flip-flop 27.4 -> 27.3 -> 27.4):
+    ///   discovery, not IT, changed the target, so the unmet-target rule below applies
+    ///   and a late Mac never gains a later deadline or fresh deferrals. IT resets on
+    ///   purpose with `config set update.targetVersion`, a later update.deadline or a
+    ///   policy change that excludes the previous target.
     /// - The previous target was NOT installed: the new target keeps the earlier of
     ///   (previous effective deadline, new automatic deadline). A previous deadline
     ///   that already passed therefore stays in force, so a late Mac stays overdue and
@@ -230,8 +237,12 @@ enum DiscoveryPolicy {
         var fresh = DeadlineCarry(deadlineTarget: bound, automaticDeadline: newAutomatic)
         guard !sameOSVersion(previous, newTarget), !(previous == newTarget) else { return fresh }
         let explicit = config.deadlineOverrideApplies
-        // The late-Mac carry-over applies only on a move to a NEWER target.
-        if !previous.isEmpty, versionGTE(previous, newTarget) {
+        // A move to an OLDER target is a fresh window only when the admin's policy now
+        // excludes the previous target; a release that merely left the catalog keeps
+        // the late state (see above). The beta flag of the previous target is not
+        // known here, so a skipBetas change alone keeps the late state (the safe side).
+        if !previous.isEmpty, versionGTE(previous, newTarget),
+           !eligible(version: previous, beta: false, current: current, config: eligibilityPolicy(config, current: current)) {
             if explicit { fresh.deadlineTarget = previous }
             return fresh
         }
