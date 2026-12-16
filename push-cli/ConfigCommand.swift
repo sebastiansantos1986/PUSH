@@ -423,11 +423,13 @@ enum ConfigValueCheck {
         return ISO8601DateFormatter().date(from: value) != nil
     }
 
-    /// "update.deadline is not a date: '…' — no deadline is enforced" for status and
-    /// validate; nil when the value is empty or a date.
+    /// "update.deadline is not a date: '…' — it is ignored" for auto-check, status and
+    /// validate; nil when the value is empty or a date. The engine then enforces the
+    /// automatic deadline (CLIConfig.deadlineOverrideApplies), so a typo never turns
+    /// macOS enforcement off.
     static func invalidDeadlineNote(_ value: String) -> String? {
-        guard !value.isEmpty, !isEngineDate(value) else { return nil }
-        return "update.deadline is not a date: '" + shown(value) + "' \u{2014} no deadline is enforced and macOS checks stop until it is fixed"
+        guard !value.isEmpty, ISO8601DateFormatter().date(from: value) == nil else { return nil }
+        return "update.deadline is not a date: '" + shown(value) + "' \u{2014} it is ignored and the automatic deadline applies until it is fixed"
     }
 
     static func example(_ key: String, _ value: String) -> String {

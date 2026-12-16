@@ -180,6 +180,9 @@ struct UIConfig {
             cfg.update.macOSName            = str(u, "macOSName", "macOS")
             cfg.update.releaseType          = str(u, "releaseType", "minor")
             cfg.update.deadline             = str(u, "deadline")
+            // An override that is not a date is ignored, as push-cli ignores it: the
+            // automatic deadline below applies instead.
+            if !cfg.update.deadline.isEmpty && ISO8601DateFormatter().date(from: cfg.update.deadline) == nil { cfg.update.deadline = "" }
             // An explicit deadline belongs to update.deadlineTarget when the engine recorded
             // one; a newer discovered target then uses its own automatic deadline.
             let deadlineTarget = str(u, "deadlineTarget")

@@ -17,10 +17,12 @@ import Foundation
 struct StatusCommand {
     let args: [String]
 
-    /// The "Deadline:" value. An unparseable update.deadline is named as such rather
-    /// than printed as if it were a date; a carried deadline says where it came from.
+    /// The "Deadline:" value. An unparseable update.deadline is named next to the
+    /// automatic deadline that applies instead; a carried deadline says where it came from.
     static func deadlineLine(config: CLIConfig, carry: CLIDeadlineCarry?) -> String {
-        if let invalid = ConfigValueCheck.invalidDeadlineNote(config.update.deadline) { return invalid }
+        if let invalid = ConfigValueCheck.invalidDeadlineNote(config.update.deadline) {
+            return (config.effectiveDeadline.isEmpty ? "(none yet)" : config.effectiveDeadline) + " \u{2014} " + invalid
+        }
         guard !config.effectiveDeadline.isEmpty else { return "(none)" }
         guard let carry else { return config.effectiveDeadline }
         return config.effectiveDeadline + " (" + DiscoveryPolicy.carryNote(carry) + ")"
@@ -71,18 +73,14 @@ struct StatusCommand {
             cliInfo("Discovery policy:", DiscoveryPolicy.describe(config: c, current: current))
             let carried = DiscoveryPolicy.activeCarry(config: c, state: state)
             let invalidDeadline = ConfigValueCheck.invalidDeadlineNote(c.update.deadline)
-            cliInfo("Deadline source:", invalidDeadline == nil ? DiscoveryPolicy.deadlineSource(config: c, carry: carried) : "None \u{2014} update.deadline is not a date")
+            cliInfo("Deadline source:", DiscoveryPolicy.deadlineSource(config: c, carry: carried))
             cliInfo("Last discovery:", state.lastDiscoveryDate.map(describeDate) ?? "Not yet checked")
             if let error = state.lastDiscoveryError, !error.isEmpty { cliInfo("Discovery issue:", error) }
             if let recovery = state.lastRecoveryMessage { cliInfo("State recovery:", recovery) }
             cliInfo("Release type:",    c.update.releaseType)
             cliInfo("Deadline:",        StatusCommand.deadlineLine(config: c, carry: carried))
-            if invalidDeadline != nil {
-                cliInfo("Past deadline:", "No \u{2014} no valid deadline")
-                cliInfo("Fix:", ConfigValueCheck.deadlineExample)
-            } else {
-                cliInfo("Past deadline:",   c.isPastDeadline ? (compliant ? "Yes, but this Mac already runs the target (nothing to enforce)" : "\u{001B}[31mYES\u{001B}[0m") : "No")
-            }
+            cliInfo("Past deadline:",   c.isPastDeadline ? (compliant ? "Yes, but this Mac already runs the target (nothing to enforce)" : "\u{001B}[31mYES\u{001B}[0m") : "No")
+            if invalidDeadline != nil { cliInfo("Fix:", ConfigValueCheck.deadlineExample) }
             cliInfo("Toast interval:",  "\(formatInterval(Int(c.toastIntervalSeconds))) (every \(c.update.toastIntervalSeconds)s)")
             cliInfo("Nudge interval:",  "\(formatInterval(Int(c.nudgeIntervalSeconds))) (every \(Int(c.nudgeIntervalSeconds))s)")
             cliInfo("Hard block mode:", c.ui.hardBlockFullscreen ? "Fullscreen lockout" : "Standard popup")

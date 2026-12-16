@@ -54,8 +54,10 @@ struct AutoCheckCommand {
         guard runOSChecks || config.uptime.enabled else { cliPrint("Auto-detection is disabled."); return }
         let audit = RuntimeHealthScope(module:"macos",scheduled:args.contains("--scheduled"))
         defer { audit.finish() }
-        guard !runOSChecks || config.update.deadline.isEmpty || ISO8601DateFormatter().date(from: config.update.deadline) != nil else {
-            cliError((ConfigValueCheck.invalidDeadlineNote(config.update.deadline) ?? "update.deadline must include an ISO 8601 date, time, and time zone") + ". Fix: " + ConfigValueCheck.deadlineExample); return
+        // A typo in update.deadline must never switch macOS enforcement off: the
+        // override is ignored (automatic deadline applies) and reported on every run.
+        if runOSChecks, let invalid = ConfigValueCheck.invalidDeadlineNote(config.update.deadline) {
+            cliError(invalid + ". Fix: " + ConfigValueCheck.deadlineExample)
         }
         try? FileManager.default.createDirectory(atPath: managedBase, withIntermediateDirectories: true)
         let lock = open(managedBase + "/auto-check.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
@@ -166,9 +168,6 @@ struct AutoCheckCommand {
             cliError("Cannot reload config; no changes were made."); return
         }
         var cfg = CLIConfig.parse(yaml: original)
-        guard cfg.update.deadline.isEmpty || ISO8601DateFormatter().date(from: cfg.update.deadline) != nil else {
-            cliError("The YAML deadline override is invalid; no changes were made."); return
-        }
         guard DiscoveryPolicy.eligible(version: best.version, beta: best.isBeta, current: current, config: DiscoveryPolicy.eligibilityPolicy(cfg, current: current)) else {
             cliPrint("The selected target is excluded by the current update policy."); return
         }

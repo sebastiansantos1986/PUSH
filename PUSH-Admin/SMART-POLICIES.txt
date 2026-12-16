@@ -52,12 +52,15 @@ Late Macs stay overdue:
   newest release. Deferrals already used still count; a Mac past its deadline keeps
   its deferral budget exhausted. push-cli status shows, for example,
   "Deadline: 2026-12-22T23:49:29Z (carried over - 27.2.1 was not installed by its deadline)".
+  To give a late Mac more time, set a later update.deadline AND run
+  sudo push-cli reset --deferrals-only (exhausted deferrals alone show the hard block).
 
 Use an ISO 8601 timestamp with its time zone. push-cli config set refuses anything
 else and writes nothing, for example:
   sudo push-cli config set update.deadline "2026-12-20T17:00:00-06:00"
-An invalid override already in YAML means no deadline is enforced and update actions
-stop; push-cli status and push-cli config validate name it as "not a date".
+An invalid override already in YAML is ignored: the automatic deadline applies and
+macOS checks keep running. auto-check logs it as an error on every run, and
+push-cli status and push-cli config validate name it as "not a date".
 Clear it to use the automatic grace period:
 
 update:

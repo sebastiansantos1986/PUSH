@@ -811,7 +811,8 @@ extension DashboardConfig {
 
     var effectiveDeadline: String {
         // An explicit deadline belongs to one target (see push-cli CLIConfig.deadlineOverrideApplies).
-        if !update.deadline.isEmpty && (update.deadlineTarget.isEmpty || UIConfig.sameReleaseText(update.deadlineTarget, update.targetVersion)) { return update.deadline }
+        // An override that is not a date is ignored and the automatic deadline applies.
+        if !update.deadline.isEmpty && ISO8601DateFormatter().date(from: update.deadline) != nil && (update.deadlineTarget.isEmpty || UIConfig.sameReleaseText(update.deadlineTarget, update.targetVersion)) { return update.deadline }
         return update.automaticDeadlineTarget == update.targetVersion ? update.automaticDeadline : ""
     }
 

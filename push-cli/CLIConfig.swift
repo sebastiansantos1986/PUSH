@@ -863,9 +863,17 @@ extension CLIConfig {
     /// True when the explicit update.deadline governs the current target. An override
     /// belongs to one target (update.deadlineTarget, or the configured target when
     /// that is empty); a newer target discovered later gets its automatic window.
+    /// An override that is not a date is ignored (the automatic deadline applies) and
+    /// reported by auto-check, status and config validate, so a typo never turns
+    /// enforcement off.
     var deadlineOverrideApplies: Bool {
-        guard !update.deadline.isEmpty else { return false }
+        guard !update.deadline.isEmpty, !invalidDeadlineOverride else { return false }
         return update.deadlineTarget.isEmpty || CLIConfig.sameTargetVersion(update.deadlineTarget, update.targetVersion)
+    }
+
+    /// update.deadline is set but is not an ISO 8601 date, time and time zone.
+    var invalidDeadlineOverride: Bool {
+        !update.deadline.isEmpty && ISO8601DateFormatter().date(from: update.deadline) == nil
     }
 
     var effectiveDeadline: String {

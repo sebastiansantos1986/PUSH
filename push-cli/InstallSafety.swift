@@ -199,13 +199,12 @@ enum DiscoveryPolicy {
         var overdue: Bool = false
     }
 
-    /// Parses a deadline the way the engine enforces it (ISO 8601 with time zone;
-    /// fractional seconds are accepted as isPastDeadline accepts them).
+    /// Parses a deadline exactly the way the engine enforces it (isPastDeadline,
+    /// config set): ISO 8601 with time zone, no fractional seconds. A value the engine
+    /// would not enforce is never carried to a newer target.
     static func deadlineDate(_ text: String) -> Date? {
         guard !text.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return ISO8601DateFormatter().date(from: text) ?? fractional.date(from: text)
+        return ISO8601DateFormatter().date(from: text)
     }
 
     /// The deadline rule when discovery replaces the configured target with `newTarget`.
@@ -368,6 +367,9 @@ enum DiscoveryPolicy {
             return kind + " of \(carry.origin), carried over because \(carry.origin) was not installed" + (carry.overdue ? " by its deadline" : " when \(carry.target) arrived")
         }
         if config.deadlineOverrideApplies { return "Explicit YAML override" }
+        if config.invalidDeadlineOverride {
+            return "Automatic, anchored to first detection (update.deadline is not a date and is ignored until it is fixed)"
+        }
         if !config.update.deadline.isEmpty {
             return "Automatic, anchored to first detection (the YAML override belongs to \(config.update.deadlineTarget) and no longer applies)"
         }

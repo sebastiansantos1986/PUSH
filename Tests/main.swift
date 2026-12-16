@@ -455,10 +455,19 @@ check(configSetAccepts("apps.approved", "google-chrome,firefox") && configSetAcc
 check(configSetRejection("apps.approved", "google-chrome,notepad") != nil, "apps.approved rejects ids outside the catalog")
 check(configSetRejection("update.noSuchKey", "x") == nil && !configSetAccepts("update.noSuchKey", "x") && configSetAccepts("ui.orgName", "Any text at all"), "unknown keys and free-text keys keep their behaviour")
 let pastedNote = ConfigValueCheck.invalidDeadlineNote(pasted) ?? ""
-check(pastedNote.hasPrefix("update.deadline is not a date: 'sudo /Library/Management/PUSH/push-cli") && pastedNote.contains("\u{2026}'") && pastedNote.contains("no deadline is enforced"), "validate and status name an unparseable update.deadline, shortened")
+check(pastedNote.hasPrefix("update.deadline is not a date: 'sudo /Library/Management/PUSH/push-cli") && pastedNote.contains("\u{2026}'") && pastedNote.contains("it is ignored and the automatic deadline applies"), "validate and status name an unparseable update.deadline, shortened")
 check(ConfigValueCheck.invalidDeadlineNote("") == nil && ConfigValueCheck.invalidDeadlineNote("2026-12-20T17:00:00-06:00") == nil, "valid or empty deadlines are not flagged")
 var pastedConfig = CLIConfig.parse(yaml: setBase); pastedConfig.update.deadline = pasted; pastedConfig.update.deadlineTarget = ""
-check(StatusCommand.deadlineLine(config: pastedConfig, carry: nil) == pastedNote && !pastedConfig.isPastDeadline, "status shows the problem instead of the raw value as a date")
+check(StatusCommand.deadlineLine(config: pastedConfig, carry: nil) == "(none yet) \u{2014} " + pastedNote && !pastedConfig.deadlineOverrideApplies && pastedConfig.invalidDeadlineOverride, "status shows the problem instead of the raw value as a date")
+// A typo in update.deadline never turns enforcement off: the automatic deadline applies.
+var typoConfig = CLIConfig.parse(yaml: "update:\n  targetVersion: \"27.3\"\n  deadline: \"2026-12-20\"\n  automaticDeadline: \"2026-12-01T12:00:00Z\"\n  automaticDeadlineTarget: \"27.3\"\n")
+check(typoConfig.invalidDeadlineOverride && !typoConfig.deadlineOverrideApplies && typoConfig.effectiveDeadline == "2026-12-01T12:00:00Z" && typoConfig.isPastDeadline, "an unparseable override is ignored and the passed automatic deadline is enforced")
+check(StatusCommand.deadlineLine(config: typoConfig, carry: nil).hasPrefix("2026-12-01T12:00:00Z \u{2014} update.deadline is not a date: '2026-12-20'") && DiscoveryPolicy.deadlineSource(config: typoConfig).contains("not a date and is ignored"), "status shows the automatic deadline in force and names the ignored override")
+typoConfig.update.targetVersion = "27.2.1"; typoConfig.update.automaticDeadlineTarget = "27.2.1"
+let typoAdopted = DiscoveryPolicy.adopt(config: typoConfig, target: "27.3", name: "macOS", isMajor: false, current: "27.2", firstSeen: found, now: staleNow)
+check(typoAdopted.carry.carriedFrom == "27.2.1" && typoAdopted.carry.overdue && typoAdopted.config.effectiveDeadline == "2026-12-01T12:00:00Z" && typoAdopted.config.update.deadlineTarget.isEmpty, "discovery with an unparseable override carries the automatic deadline and leaves the override binding alone")
+let typoMet = DiscoveryPolicy.adopt(config: typoConfig, target: "27.3", name: "macOS", isMajor: false, current: "27.2.1", firstSeen: found, now: staleNow)
+check(!typoMet.carry.previousUnmet && typoMet.config.effectiveDeadline == "2026-12-19T12:00:00Z", "discovery with an unparseable override and a met target opens a fresh automatic window")
 var legacyPending = CLIDeferralState(); legacyPending.installStarted = true; legacyPending.installCompleted = true
 check(legacyPending.recoverInstallation(running:"27.0",boot:100,target:"27",active:false) != nil && !legacyPending.installStarted && legacyPending.installCompleted, "legacy contradictory completion flags recover")
 var legacyBusy = CLIDeferralState(); legacyBusy.installStarted = true
